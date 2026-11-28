@@ -69,17 +69,19 @@ test('bounded per-generation cache keeps the complete offset scan and no global 
  }
  try{
   const c=createClinicTimeConverter('Asia/Manila')
-  for(let n=0;n<10;n++){
-   const date='2026-11-'+String(10+n).padStart(2,'0')
-   assert.equal(c.toUtc(date,'09:00'),date+'T01:00:00.000Z')
-  }
+  const dates=Array.from({length:20},(_,n)=>new Date(Date.UTC(2026,10,1+2*n)).toISOString().slice(0,10))
+  for(const date of dates)assert.equal(c.toUtc(date,'09:00'),date+'T01:00:00.000Z')
   assert.equal(constructed,1)
-  assert.equal(formatted,1130) // 10 separated days, all 113 probes on cache misses
+  assert.equal(formatted,2260) // 20 non-overlapping 48-hour windows, all 113 probes
   const before=formatted
-  assert.equal(c.toUtc('2026-11-19','09:00'),'2026-11-19T01:00:00.000Z')
+  const last=dates.at(-1)
+  assert.equal(c.toUtc(last,'09:00'),last+'T01:00:00.000Z')
   assert.equal(formatted,before)
+  // The first window was evicted by the fixed 2048-entry cap.
+  assert.equal(c.toUtc(dates[0],'09:00'),dates[0]+'T01:00:00.000Z')
+  assert.equal(formatted,before+113)
   // Other scope creates its own formatter; no cross-policy reuse.
-  assert.equal(createClinicTimeConverter('Asia/Manila').toUtc('2026-11-19','09:00'),'2026-11-19T01:00:00.000Z')
+  assert.equal(createClinicTimeConverter('Asia/Manila').toUtc(last,'09:00'),last+'T01:00:00.000Z')
   assert.equal(constructed,2)
  }finally{Intl.DateTimeFormat=Native}
 })

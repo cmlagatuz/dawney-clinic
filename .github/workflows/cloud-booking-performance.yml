@@ -26,3 +26,14 @@ jobs:
         run: node --test web/tests/booking-performance.test.mjs web/tests/slots.test.mjs web/tests/booking-contract.test.mjs web/tests/eligibility.test.mjs web/tests/service-eligibility.test.mjs web/tests/branch-public-booking-reader.test.mjs
       - name: Actual full-policy Chromium selection at mobile tablet desktop (not connected acceptance)
         run: node web/tests/booking-performance.browser.mjs corrected
+      - name: Build exact React application with synthetic fixture configuration (no credentials)
+        working-directory: web
+        env:
+          VITE_SUPABASE_URL: https://booking-perf-fixtures.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_booking_perf_fixture_only
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Actual owner appointment route Chromium performance with read-only synthetic fixtures (no persistence claim)
+        working-directory: web
+        run: node tests/booking-performance-route.browser.mjs
