@@ -102,3 +102,74 @@ test('catalog actor requires matching actual-session identity and verified perma
  for(const bad of [{...user,id:id(8)},{...user,email:recipient},{...user,is_anonymous:true},{...user,email_confirmed_at:null},{...user,role:'service_role'}])assert.equal(verifiedCatalogActor(session,bad,email),false)
  assert.equal(verifiedCatalogActor({user:{id:user.id,email:recipient}},user,email),false)
 })
+
+
+// Focused offline regression only: adapter models the frozen ThemeToggle
+// contract, never a backend response or a substitute for connected Chromium.
+import {createPublicDiagnostic,controlledErrorClass,PUBLIC_STEPS,setExplicitTheme} from './public-diagnostics.mjs'
+function themeControl(initial,os){
+ let attr=initial,effective=initial??os
+ const clicks=[],waits=[]
+ return {clicks,waits,read:async()=>attr,hasToggle:async target=>target!==effective,
+  click:async target=>{assert.notEqual(target,effective,'unavailable theme action');clicks.push(target);attr=effective=target},
+  wait:async target=>{waits.push(target);assert.equal(attr,target)}}
+}
+test('fresh implicit light theme cannot use the old nonexistent light action; explicitly toggle back',async()=>{
+ const ui=themeControl(null,'light')
+ assert.equal(await ui.read(),null)
+ assert.equal(await ui.hasToggle('light'),false)
+ await setExplicitTheme('light',ui)
+ assert.deepEqual(ui.clicks,['dark','light']);assert.deepEqual(ui.waits,['dark','light'])
+ assert.equal(await ui.read(),'light')
+})
+test('fresh implicit dark theme can be established explicitly in either direction',async()=>{
+ const same=themeControl(null,'dark');await setExplicitTheme('dark',same)
+ assert.deepEqual(same.clicks,['light','dark']);assert.equal(await same.read(),'dark')
+ const different=themeControl(null,'dark');await setExplicitTheme('light',different)
+ assert.deepEqual(different.clicks,['light']);assert.equal(await different.read(),'light')
+})
+test('explicit saved theme is unchanged or toggled once; no attribute or storage injection',async()=>{
+ const ui=themeControl('light','dark');await setExplicitTheme('light',ui);assert.deepEqual(ui.clicks,[])
+ await setExplicitTheme('dark',ui);assert.deepEqual(ui.clicks,['dark']);assert.equal(await ui.read(),'dark')
+ const implicit=themeControl(null,'light');await setExplicitTheme('dark',implicit);assert.deepEqual(implicit.clicks,['dark'])
+})
+test('missing or failing real theme control still fails; no acceptance bypass',async()=>{
+ const ui=themeControl(null,'light')
+ ui.click=async()=>{throw Error('Expected browser UI state was not reached')}
+ await assert.rejects(()=>setExplicitTheme('light',ui),/Expected browser UI state was not reached/)
+ await assert.rejects(()=>setExplicitTheme('unsafe',ui),/Unrecognized theme target/)
+})
+test('public diagnostics preserve first exact failed substep, target and controlled error without raw data',async()=>{
+ const d=createPublicDiagnostic()
+ d.target(360,740,'light')
+ const error=new Error('Expected browser UI state was not reached')
+ await assert.rejects(()=>d.step('theme',async()=>{throw error}),e=>e===error)
+ d.mark('browser-cleanup')
+ assert.deepEqual(d.failure(new Error('private data')),{
+  version:1,step:'theme',category:'theme',viewport:'360x740',theme:'light',errorClass:'UI_TIMEOUT'
+ })
+ assert.equal(Object.isFrozen(d.failure(error)),true)
+})
+test('startup/cleanup and assertion error classification remain bounded and do not expose error text',async()=>{
+ const d=createPublicDiagnostic()
+ assert.deepEqual(d.failure(new Error('Chromium failed after 2 bounded startup attempts: private-url')),{
+  version:1,step:'browser-startup',category:'startup',viewport:'unset',theme:'unset',errorClass:'CHROMIUM_STARTUP'
+ })
+ const c=createPublicDiagnostic();c.target(1440,900,'dark');c.mark('browser-cleanup')
+ assert.equal(c.failure(new Error('private DOM https://secret.test/?token=abc')).errorClass,'OTHER')
+ assert.equal(c.failure(new Error()).category,'cleanup')
+ assert.equal(controlledErrorClass(new TypeError('sensitive')),'TYPE_ERROR')
+ try{assert.equal('private actual','private expected')}catch(error){assert.equal(controlledErrorClass(error),'ASSERTION')}
+ assert.equal(controlledErrorClass(new Error('Chromium protocol command rejected')),'CDP_REJECTED')
+ assert.equal(controlledErrorClass({message:'Expected browser UI state was not reached'}),'OTHER')
+})
+test('public diagnostic vocabulary rejects arbitrary stage or viewport/theme; successful steps retain values',async()=>{
+ const d=createPublicDiagnostic()
+ assert.throws(()=>d.mark('https://private.test/'),/Unrecognized public diagnostic step/)
+ assert.throws(()=>d.target(1,2,'private'),/Unrecognized public diagnostic target/)
+ d.target(768,900,'dark')
+ assert.equal(await d.step('booking-reader',async()=>42),42)
+ await assert.rejects(()=>d.step('anonymous-booking-denial',async()=>assert.equal(false,true)))
+ const f=d.failure(new Error('unused'))
+ assert.deepEqual(f,{version:1,step:'anonymous-booking-denial',category:PUBLIC_STEPS['anonymous-booking-denial'],viewport:'768x900',theme:'dark',errorClass:'ASSERTION'})
+})

@@ -11,6 +11,7 @@ import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {BACKEND,RC2,WEB,flags,validatePacket,verifyLocalBackend,verifySource,outsideCheckout,privatePacket,requireEmptySignupMailbox,waitForSignupOtp,waitForSignupLink,requireEmptyRecoveryMailbox,waitForRecoveryLink,LINK_PORT} from './runtime-guard.mjs'
 import {withChromium} from '../../../scripts/browser/cdp.mjs'
+import {createPublicDiagnostic,setExplicitTheme} from './public-diagnostics.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -28,6 +29,8 @@ try{
 await mkdir(out,{mode:0o700})
 const buildDir=await mkdtemp(resolve(tmpdir(),'dawney-connected-'))
 const results=[]
+const publicDiagnostic=createPublicDiagnostic()
+const directStep=(_name,fn)=>fn()
 const cases=['public','owner-register','owner-persistence','owner-isolation','staff-request','admin-review','staff-persistence','operations','owner-status','clinical','clinical-admin','clinical-role-denial','inventory','pharmacy','inventory-edit','accountant-denial','session-transition','network-retry','owner-cancel','finance-unavailable','private-attachment','attachment-owner-isolation','email-callback','email-recovery','accessibility-mobile','clinical-uncertain','controlled-late-response','additional-lifecycle']
 const report=async()=>writeFile(resolve(out,'result.json'),JSON.stringify({sourceSha:RC2,webTree:WEB,runId:p.runId,runtimeEvidence:p.runtimeEvidence,evidenceClass:'isolated-synthetic-real-api-browser-not-hosted',results:cases.map(id=>results.find(x=>x.id===id)??{id,status:'NOT_RUN'})},null,2),{mode:0o600})
 let previewServer,failed=false,blocked=false,origin,fileDir
@@ -62,20 +65,33 @@ function ui(b){
  const fill=(label,value,scope)=>fillExpr(field(label,scope),value)
  const select=async(selector,value)=>{const expr='document.querySelector('+q(selector)+')';await wait('!!('+expr+')&&Array.from(('+expr+').options).some(o=>o.value==='+q(value)+'&&!o.disabled)');await fillExpr(expr,value)}
  const key=async(name,shift=false)=>{const code={Enter:13,Tab:9,Escape:27,ArrowRight:39}[name],modifiers=shift?8:0;await b.send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:code,modifiers,...(name==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});await b.send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name,windowsVirtualKeyCode:code,modifiers})}
- const viewport=async(w,h)=>{await b.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});await wait('innerWidth==='+w+'&&innerHeight==='+h);assert.equal(await b.value('document.documentElement.scrollWidth<=innerWidth'),true)}
- const theme=async name=>{if(await b.value('document.documentElement.getAttribute("data-theme")')!==name){await clickSel('button[aria-label="Switch to '+name+' theme"]');await wait('document.documentElement.getAttribute("data-theme")==='+q(name))}}
- const shot=async(name)=>{
-  assert.match(name,/^[a-z0-9-]+$/)
-  assert.equal(await b.value('location.origin'),origin)
-  assert.equal(await b.value('!!document.querySelector("input[type=password]")'),false)
-  const png=await b.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})
-  await writeFile(resolve(out,name+'.png'),Buffer.from(png.data,'base64'),{mode:0o600})
+ const viewport=async(w,h,step=directStep)=>{
+  await step('viewport-apply',()=>b.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false}))
+  await step('viewport-dimensions',()=>wait('innerWidth==='+w+'&&innerHeight==='+h))
+  await step('viewport-overflow',async()=>assert.equal(await b.value('document.documentElement.scrollWidth<=innerWidth'),true))
+ }
+ const theme=async name=>{
+  const attr='document.documentElement.getAttribute("data-theme")'
+  const selector=target=>'button[aria-label="Switch to '+target+' theme"]'
+  return setExplicitTheme(name,{
+   read:()=>b.value(attr),
+   hasToggle:target=>b.value('!!document.querySelector('+q(selector(target))+')'),
+   click:target=>clickSel(selector(target)),
+   wait:target=>wait(attr+'==='+q(target))
+  })
+ }
+ const shot=async(name,step=directStep)=>{
+  await step('screenshot-name',()=>assert.match(name,/^[a-z0-9-]+$/))
+  await step('screenshot-origin',async()=>assert.equal(await b.value('location.origin'),origin))
+  await step('screenshot-password',async()=>assert.equal(await b.value('!!document.querySelector("input[type=password]")'),false))
+  const png=await step('screenshot-capture',()=>b.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}))
+  await step('screenshot-write',()=>writeFile(resolve(out,name+'.png'),Buffer.from(png.data,'base64'),{mode:0o600}))
  }
  const requests=prefix=>b.value('performance.getEntriesByType("resource").filter(e=>e.name.startsWith('+q(BACKEND+prefix)+')).length')
  const realRequest=async prefix=>wait('performance.getEntriesByType("resource").some(e=>e.name.startsWith('+q(BACKEND+prefix)+'))')
  return {b,wait,go,has,click,clickExpr,clickSel,exactRow,fill,fillExpr,field,select,key,viewport,theme,shot,realRequest,requests,one}
 }
-async function browser(fn){return withChromium(async b=>{await b.send('Network.enable');return fn(ui(b))})}
+async function browser(fn,step=directStep){return withChromium(async b=>{await step('network-enable',()=>b.send('Network.enable'));return fn(ui(b))})}
 async function signIn(u,role){
  await u.go('/auth/signin');await u.fill('Email address',p.accounts[role].email);await u.fill('Password',p.accounts[role].password)
  await u.click('Sign in');await u.wait('location.pathname==="/app/overview"&&!!document.querySelector(".sidebar")')
@@ -123,7 +139,12 @@ async function clinical(u,role){
 async function run(id,fn){
  if(failed||blocked)return
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
- catch(e){blocked=e?.blocked===true;failed=!blocked;results.push({id,status:blocked?'BLOCKED':'FAIL',reason:blocked?'local runtime dependency unavailable':'browser assertion failed; inspect isolated runtime privately'});console.error(id+': '+(blocked?'BLOCKED':'FAIL')+' (no raw browser data logged)')}
+ catch(e){
+  blocked=e?.blocked===true;failed=!blocked
+  results.push({id,status:blocked?'BLOCKED':'FAIL',reason:blocked?'local runtime dependency unavailable':'browser assertion failed; inspect isolated runtime privately',
+   ...(id==='public'&&!blocked?{diagnostic:publicDiagnostic.failure(e)}:{})})
+  console.error(id+': '+(blocked?'BLOCKED':'FAIL')+' (no raw browser data logged)')
+ }
  finally{await report()}
 }
 try{
@@ -135,27 +156,54 @@ try{
  previewServer=await preview({root:web,logLevel:'silent',build:{outDir:buildDir},preview:{host:'127.0.0.1',port:p.authLinks?LINK_PORT:0,strictPort:!!p.authLinks}})
  origin='http://127.0.0.1:'+previewServer.httpServer.address().port
  await run('public',()=>browser(async u=>{
+  const d=publicDiagnostic,step=d.step
   for(const [w,h] of [[360,740],[768,900],[1440,900]])for(const theme of ['light','dark']){
-   await u.go('/');await u.viewport(w,h);await u.theme(theme)
-   await u.has('Dawney Animal Clinic');await u.has('Monday to Saturday')
-   await u.shot('public-'+w+'-'+theme)
-   const mobile=await u.b.value('document.querySelector(".site-menu")?.getClientRects().length>0')
-   if(mobile){await u.clickSel('.site-menu');await u.wait('document.querySelector(".site-menu").getAttribute("aria-expanded")==="true"');await u.key('Escape');await u.wait('document.activeElement===document.querySelector(".site-menu")');await u.clickSel('.site-menu')}
-   await u.b.value('document.querySelector(\'.site-nav a[href="/services"]\').focus();true');await u.key('Enter');await u.wait('location.pathname==="/services"');await u.has('Service categories')
-   await u.wait('document.activeElement===document.querySelector("#main-content")')
-   for(const text of ['Veterinary consultations','Vaccinations','Deworming','Diagnostic services','Surgical procedures','Dental care','Grooming','Hospitalization'])await u.has(text)
-   await u.go('/location');await u.has('80 Perpetual Help Street');await u.has('Brookside Lane');await u.has('Sunday hours have not been confirmed')
-   assert.equal(await u.b.value('document.querySelectorAll(".branch-directory .branch-card").length'),2)
-   assert.equal(await u.b.value('Array.from(document.querySelectorAll(".branch-directory a")).filter(a=>a.href.includes("facebook.com")||a.href.includes("maps.app.goo.gl")).length'),4)
-   await u.viewport(w,h)
+   d.target(w,h,theme)
+   await step('home-navigation',()=>u.go('/'))
+   await u.viewport(w,h,step)
+   await step('theme',()=>u.theme(theme))
+   await step('home-name',()=>u.has('Dawney Animal Clinic'))
+   await step('home-hours',()=>u.has('Monday to Saturday'))
+   await u.shot('public-'+w+'-'+theme,step)
+   const mobile=await step('mobile-menu-visibility',()=>u.b.value('document.querySelector(".site-menu")?.getClientRects().length>0'))
+   if(mobile){
+    await step('mobile-menu-open',()=>u.clickSel('.site-menu'))
+    await step('mobile-menu-expanded',()=>u.wait('document.querySelector(".site-menu").getAttribute("aria-expanded")==="true"'))
+    await step('mobile-menu-escape',()=>u.key('Escape'))
+    await step('mobile-menu-focus-return',()=>u.wait('document.activeElement===document.querySelector(".site-menu")'))
+    await step('mobile-menu-reopen',()=>u.clickSel('.site-menu'))
+   }
+   await step('services-link-focus',()=>u.b.value('document.querySelector(\'.site-nav a[href="/services"]\').focus();true'))
+   await step('services-link-enter',()=>u.key('Enter'))
+   await step('services-route',()=>u.wait('location.pathname==="/services"'))
+   await step('services-heading',()=>u.has('Service categories'))
+   await step('services-main-focus',()=>u.wait('document.activeElement===document.querySelector("#main-content")'))
+   for(const [id,text] of [
+    ['service-consultations','Veterinary consultations'],['service-vaccinations','Vaccinations'],
+    ['service-deworming','Deworming'],['service-diagnostics','Diagnostic services'],
+    ['service-surgery','Surgical procedures'],['service-dental','Dental care'],
+    ['service-grooming','Grooming'],['service-hospitalization','Hospitalization']
+   ])await step(id,()=>u.has(text))
+   await step('locations-navigation',()=>u.go('/location'))
+   await step('locations-naga',()=>u.has('80 Perpetual Help Street'))
+   await step('locations-cavite',()=>u.has('Brookside Lane'))
+   await step('locations-sunday',()=>u.has('Sunday hours have not been confirmed'))
+   await step('locations-card-count',async()=>assert.equal(await u.b.value('document.querySelectorAll(".branch-directory .branch-card").length'),2))
+   await step('locations-link-count',async()=>assert.equal(await u.b.value('Array.from(document.querySelectorAll(".branch-directory a")).filter(a=>a.href.includes("facebook.com")||a.href.includes("maps.app.goo.gl")).length'),4))
+   await u.viewport(w,h,step)
   }
-  await u.go('/about');await u.go('/contact');await u.go('/book');await u.has('Book an appointment')
-  await u.realRequest('/rest/v1/')
+  await step('about-navigation',()=>u.go('/about'))
+  await step('contact-navigation',()=>u.go('/contact'))
+  await step('booking-navigation',()=>u.go('/book'))
+  await step('booking-heading',()=>u.has('Book an appointment'))
+  await step('booking-reader',()=>u.realRequest('/rest/v1/'))
   // Anonymous booking may truthfully be unavailable until owner eligibility.
-  assert.equal(await u.b.value('!Array.from(document.querySelectorAll("button")).some(e=>e.textContent.trim()==="Send appointment request"&&!e.disabled)'),true)
-  await u.go('/app/overview');await u.wait('location.pathname==="/auth/signin"')
-  assert.equal(await u.b.value('parseFloat(getComputedStyle(document.querySelector(".auth-panel input")).fontSize)>=16'),true)
- }))
+  await step('anonymous-booking-denial',async()=>assert.equal(await u.b.value('!Array.from(document.querySelectorAll("button")).some(e=>e.textContent.trim()==="Send appointment request"&&!e.disabled)'),true))
+  await step('protected-navigation',()=>u.go('/app/overview'))
+  await step('protected-redirect',()=>u.wait('location.pathname==="/auth/signin"'))
+  await step('signin-input-size',async()=>assert.equal(await u.b.value('parseFloat(getComputedStyle(document.querySelector(".auth-panel input")).fontSize)>=16'),true))
+  d.mark('browser-cleanup')
+ },publicDiagnostic.step))
  await run('owner-register',()=>browser(async u=>{
   await u.viewport(360,740);await signup(u,'ownerNew');await u.go('/app/profile')
   await u.wait('!!document.querySelector("form.form-stack input[autocomplete=given-name]")')
