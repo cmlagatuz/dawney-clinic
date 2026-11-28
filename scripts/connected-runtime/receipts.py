@@ -439,6 +439,313 @@ PUBLIC_STEPS={
     "protected-navigation":"route","protected-redirect":"anonymous-denial","signin-input-size":"layout",
     "browser-cleanup":"cleanup",
 }
+# Independent static allowlist copied from reviewed CLOUD 9f0090d.
+COMMON_STEPS={
+    "case-start":"startup",
+    "case-body":"startup",
+    "browser-startup":"startup",
+    "network-enable":"startup",
+    "browser-cleanup":"cleanup",
+    "viewport-apply":"layout",
+    "viewport-dimensions":"layout",
+    "viewport-overflow":"layout",
+    "theme-read":"theme",
+    "theme-opposite-available":"theme",
+    "theme-opposite-click":"theme",
+    "theme-opposite-confirm":"theme",
+    "theme-target-click":"theme",
+    "theme-target-confirm":"theme",
+    "screenshot-name":"screenshot",
+    "screenshot-origin":"screenshot",
+    "screenshot-password":"screenshot",
+    "screenshot-capture":"screenshot",
+    "screenshot-write":"screenshot",
+    "auth-route":"auth",
+    "auth-credentials":"auth",
+    "auth-submit":"auth",
+    "auth-overview":"auth",
+    "auth-token-request":"auth",
+    "auth-drawer-state":"auth",
+    "auth-drawer-open":"auth",
+    "auth-visible-identity":"auth",
+    "auth-drawer-close":"auth",
+    "signup-mail-baseline":"auth",
+    "signup-route":"auth",
+    "signup-fields":"auth",
+    "signup-submit":"auth",
+    "signup-request":"auth",
+    "signup-otp-delivery":"auth",
+    "signup-otp-verify":"auth",
+    "signup-otp-session":"auth",
+    "branch-select":"input",
+    "ops-branch":"input",
+    "ops-date":"input",
+    "clinical-branch":"input",
+    "clinical-date":"input",
+    "patient-edit-open":"input",
+    "ops-route":"route",
+    "clinical-route":"route",
+    "clinical-encounter":"route",
+    "patient-route":"route",
+    "clinical-patient-select":"backend-read",
+    "clinical-chart":"backend-read",
+    "patient-card-select":"backend-read",
+    "patient-attachment-form":"content",
+    "network-restore":"network",
+}
+CASE_SPECIFIC_STEPS={
+    "owner-register":{
+        "owner-profile-navigation":"route",
+        "owner-profile-form":"content",
+        "owner-profile-save":"write",
+        "patient-form-open":"route",
+        "patient-species-select":"input",
+        "patient-breed-save":"write",
+        "patient-fresh-readback":"backend-read",
+    },
+    "private-attachment":{
+        "upload-owner-session":"auth",
+        "health-card-empty-ready":"backend-read",
+        "file-dom-root":"file-input",
+        "file-node-query":"file-input",
+        "file-node-count":"file-input",
+        "health-card-position":"file-input",
+        "file-select":"file-input",
+        "file-ready":"file-input",
+        "patient-save":"write",
+        "storage-upload-request":"storage",
+        "attachment-metadata-request":"backend-read",
+        "readback-owner-session":"auth",
+        "saved-card-ui":"backend-read",
+        "attachment-metadata-read":"backend-read",
+        "attachment-metadata-validate":"assertion",
+        "authorized-byte-readback":"storage",
+        "download-configuration":"storage",
+        "download-ui-action":"storage",
+        "download-exact-bytes":"storage",
+        "attachment-responsive":"layout",
+        "attachment-fixture":"file-input",
+        "patient-save-receipt":"write",
+    },
+    "attachment-owner-isolation":{
+        "known-attachment-prerequisite":"assertion",
+        "unrelated-owner-session":"auth",
+        "unrelated-document-list":"backend-read",
+        "unrelated-ui-denial":"denial",
+        "unrelated-metadata-denial":"denial",
+        "unrelated-storage-denial":"denial",
+        "unrelated-responsive":"layout",
+    },
+    "owner-persistence":{
+        "fresh-patient-readback":"backend-read",
+        "booking-form":"route",
+        "booking-patient-select":"input",
+        "booking-service-select":"input",
+        "booking-date-select":"input",
+        "booking-slot-select":"input",
+        "booking-concern":"input",
+        "booking-submit":"write",
+        "booking-receipt":"write",
+        "booking-history-readback":"backend-read",
+        "booking-reader":"backend-read",
+    },
+    "owner-isolation":{
+        "unrelated-patient-list":"backend-read",
+        "patient-isolation":"denial",
+        "unrelated-booking-list":"backend-read",
+        "booking-isolation":"denial",
+        "owner-staff-denial":"denial",
+    },
+    "email-callback":{
+        "signup-link-delivery":"auth",
+        "signup-link-navigation":"auth",
+        "signup-link-verified":"auth",
+        "signup-link-scrub":"auth",
+        "signup-link-overview":"auth",
+        "signup-link-account":"auth",
+    },
+    "staff-request":{
+        "applicant-identity":"auth",
+        "staff-request-form":"input",
+        "staff-request-submit":"write",
+        "staff-pending-receipt":"write",
+        "staff-pending-readback":"backend-read",
+        "pending-admin-denial":"denial",
+    },
+    "admin-review":{
+        "admin-roster-branch":"route",
+        "pending-roster-row":"backend-read",
+        "approval-role":"input",
+        "approval-branch-grant":"input",
+        "approval-submit-receipt":"write",
+        "approval-roster-readback":"backend-read",
+    },
+    "staff-persistence":{
+        "approved-role-readback":"backend-read",
+        "approved-branch-access":"backend-read",
+        "nonadmin-navigation-denial":"denial",
+        "staff-drawer-open":"keyboard",
+        "staff-drawer-restore":"keyboard",
+        "staff-sidebar-scroll":"layout",
+    },
+    "operations":{
+        "operations-queue":"backend-read",
+        "requested-visit-row":"backend-read",
+        "appointment-confirm":"write",
+        "appointment-confirm-receipt":"write",
+        "confirmed-visit-readback":"backend-read",
+        "weekly-schedule":"backend-read",
+        "day-flow-board":"route",
+        "operations-responsive":"layout",
+    },
+    "owner-status":{
+        "owner-confirmed-history":"backend-read",
+        "owner-confirmed-status":"assertion",
+    },
+    "clinical":{
+        "clinical-write-context":"backend-read",
+        "invalid-draft-denial":"denial",
+        "clinical-draft-edit":"input",
+        "clinical-draft-save":"write",
+        "clinical-save-receipt":"write",
+        "clinical-fresh-context":"backend-read",
+        "clinical-draft-readback":"backend-read",
+        "clinical-prior-receipt":"backend-read",
+        "clinical-authoritative-revision":"backend-read",
+    },
+    "clinical-admin":{
+        "admin-clinical-context":"backend-read",
+        "admin-readonly":"denial",
+        "admin-draft-readback":"backend-read",
+        "admin-branch-switch":"input",
+        "admin-stale-chart-clear":"denial",
+    },
+    "clinical-role-denial":{
+        "receptionist-chart-context":"backend-read",
+        "receptionist-chart-select":"input",
+        "receptionist-encounter-denial":"denial",
+        "receptionist-draft-denial":"denial",
+    },
+    "inventory":{
+        "inventory-write-context":"backend-read",
+        "inventory-item-form":"input",
+        "inventory-item-save":"write",
+        "inventory-item-receipt":"write",
+        "inventory-stock-form":"input",
+        "invalid-quantity-denial":"denial",
+        "inventory-stock-receipt":"write",
+        "inventory-fresh-context":"backend-read",
+        "inventory-balance-readback":"backend-read",
+    },
+    "pharmacy":{
+        "pharmacy-context":"backend-read",
+        "pharmacy-lot":"backend-read",
+        "pharmacy-expiry-horizons":"backend-read",
+        "pharmacy-fefo-keyboard":"keyboard",
+        "pharmacy-ledger":"backend-read",
+        "pharmacy-write-denial":"denial",
+    },
+    "inventory-edit":{
+        "inventory-edit-context":"backend-read",
+        "inventory-existing-item":"backend-read",
+        "inventory-edit-fields":"input",
+        "inventory-edit-save":"write",
+        "inventory-edit-readback":"backend-read",
+        "inventory-other-branch":"input",
+        "inventory-stale-item-denial":"denial",
+    },
+    "accountant-denial":{
+        "accountant-role":"auth",
+        "accountant-admin-denial":"denial",
+        "accountant-inventory-denial":"denial",
+        "accountant-clinical-denial":"denial",
+        "accountant-operations-denial":"denial",
+        "accountant-pharmacy-denial":"denial",
+    },
+    "session-transition":{
+        "original-owner-booking":"backend-read",
+        "owner-signout":"auth",
+        "signed-out-route-denial":"denial",
+        "new-owner-patient":"backend-read",
+        "previous-patient-denial":"denial",
+        "new-owner-booking":"backend-read",
+        "previous-booking-denial":"denial",
+    },
+    "network-retry":{
+        "network-baseline-queue":"backend-read",
+        "network-disconnect":"network",
+        "offline-refresh-denial":"denial",
+        "network-retry":"network",
+        "network-queue-recovery":"backend-read",
+    },
+    "owner-cancel":{
+        "cancel-owner-history":"backend-read",
+        "cancel-confirmed-status":"assertion",
+        "cancel-submit":"write",
+        "cancel-receipt":"write",
+        "cancel-fresh-history":"backend-read",
+    },
+    "finance-unavailable":{
+        "billing-context":"route",
+        "billing-write-denial":"denial",
+        "communications-context":"route",
+        "communications-write-denial":"denial",
+    },
+    "accessibility-mobile":{
+        "home-contrast":"layout",
+        "signin-contrast":"layout",
+        "signin-keyboard":"keyboard",
+        "owner-overview-context":"route",
+        "overview-contrast":"layout",
+        "drawer-modal":"keyboard",
+        "drawer-focus-trap":"keyboard",
+        "drawer-focus-restore":"keyboard",
+        "drawer-route-focus":"keyboard",
+        "patient-keyboard-responsive":"layout",
+        "attachment-reader-latency":"network",
+        "attachment-loading-readback":"backend-read",
+        "clinical-mobile-context":"backend-read",
+        "clinical-mobile-readback":"backend-read",
+        "clinical-responsive":"layout",
+    },
+    "email-recovery":{
+        "expired-recovery-denial":"denial",
+        "recovery-request-route":"route",
+        "recovery-mail-baseline":"auth",
+        "recovery-request":"auth",
+        "recovery-link-delivery":"auth",
+        "recovery-link-verified":"auth",
+        "recovery-link-scrub":"auth",
+        "password-update":"auth",
+        "old-password-denial":"denial",
+        "new-password-signin":"auth",
+        "recovered-owner-isolation":"denial",
+    },
+    "additional-lifecycle":{
+        "lifecycle-fixture-required":"assertion",
+        "lifecycle-check-in-before":"backend-read",
+        "lifecycle-check-in-apply":"write",
+        "lifecycle-check-in-receipt":"write",
+        "lifecycle-check-in-readback":"backend-read",
+        "lifecycle-no-show-before":"backend-read",
+        "lifecycle-no-show-apply":"write",
+        "lifecycle-no-show-receipt":"write",
+        "lifecycle-no-show-readback":"backend-read",
+        "lifecycle-decline-before":"backend-read",
+        "lifecycle-decline-apply":"write",
+        "lifecycle-decline-receipt":"write",
+        "lifecycle-decline-readback":"backend-read",
+        "lifecycle-cancel-before":"backend-read",
+        "lifecycle-cancel-apply":"write",
+        "lifecycle-cancel-receipt":"write",
+        "lifecycle-cancel-readback":"backend-read",
+        "lifecycle-complete-before":"backend-read",
+        "lifecycle-complete-apply":"write",
+        "lifecycle-complete-receipt":"write",
+        "lifecycle-complete-readback":"backend-read",
+    },
+}
+CASE_STEPS={"public":PUBLIC_STEPS,**{case:{**COMMON_STEPS,**steps} for case,steps in CASE_SPECIFIC_STEPS.items()}}
 PUBLIC_DIAGNOSTIC_KEYS=frozenset(("version","step","category","viewport","theme","errorClass"))
 PUBLIC_VIEWPORTS=frozenset(("360x740","768x900","1440x900"))
 PUBLIC_THEMES=frozenset(("light","dark"))
@@ -451,26 +758,40 @@ class ReportObject(dict):
     def __init__(self,pairs):
         super().__init__(pairs)
         self.duplicate_keys=len(pairs)!=len(self)
+        ids=[v for k,v in pairs if k=="id"]
+        self.ambiguous_ids=tuple(v for v in ids if isinstance(v,str)) if len(ids)>1 else ()
 
-def public_failure_diagnostic(obj,rows,states):
-    if states.get("public")!="FAIL" or getattr(obj,"duplicate_keys",False):return None
-    matches=[row for row in rows if isinstance(row,dict) and row.get("id")=="public"]
+def case_failure_diagnostic(case,obj,rows,states):
+    if case not in CASE_STEPS or states.get(case)!="FAIL" or getattr(obj,"duplicate_keys",False):return None
+    matches=[row for row in rows if isinstance(row,dict) and
+             (row.get("id")==case or case in getattr(row,"ambiguous_ids",()))]
     if len(matches)!=1 or getattr(matches[0],"duplicate_keys",False):return None
     value=matches[0].get("diagnostic")
     if not isinstance(value,dict) or getattr(value,"duplicate_keys",False) or set(value)!=PUBLIC_DIAGNOSTIC_KEYS:return None
     if type(value["version"]) is not int or value["version"]!=1:return None
     if any(type(value[k]) is not str for k in PUBLIC_DIAGNOSTIC_KEYS-{"version"}):return None
     step=value["step"];category=value["category"];viewport=value["viewport"];theme=value["theme"];error=value["errorClass"]
-    if PUBLIC_STEPS.get(step)!=category or error not in PUBLIC_ERRORS:return None
-    if not ((viewport=="unset" and theme=="unset") or (viewport in PUBLIC_VIEWPORTS and theme in PUBLIC_THEMES)):return None
+    allowed=CASE_STEPS[case]
+    if allowed.get(step)!=category or error not in PUBLIC_ERRORS:return None
+    if case=="public":
+        if not ((viewport=="unset" and theme=="unset") or (viewport in PUBLIC_VIEWPORTS and theme in PUBLIC_THEMES)):return None
+    elif viewport not in (PUBLIC_VIEWPORTS|{"unset","1440x600"}) or theme not in (PUBLIC_THEMES|{"unset"}):return None
     # Reconstruct only six validated closed values; never return the raw row.
-    return {"version":1,"step":step,"category":PUBLIC_STEPS[step],"viewport":viewport,"theme":theme,"errorClass":error}
+    return {"version":1,"step":step,"category":allowed[step],"viewport":viewport,"theme":theme,"errorClass":error}
 
 def publish_public_failure(states,value):
     # Diagnostic evidence is supplemental, never an authorization or receipt.
     if states.get("public") not in ("FAIL","UNKNOWN"):return
     print("PUBLIC_FAILURE_DIAGNOSTIC:",json.dumps(value,sort_keys=True) if value is not None
           else "UNAVAILABLE_OR_INVALID",flush=True)
+
+def publish_case_failures(states,diagnostics):
+    publish_public_failure(states,diagnostics.get("public"))
+    for case in CASES:
+        if case=="public" or case not in CASE_STEPS or states.get(case)!="FAIL":continue
+        value=diagnostics.get(case)
+        print("CASE_FAILURE_DIAGNOSTIC:",case,json.dumps(value,sort_keys=True) if value is not None
+              else "UNAVAILABLE_OR_INVALID",flush=True)
 
 def read_report(path,p,diagnostics=None):
     private_regular(path,256_000)
@@ -492,7 +813,7 @@ def read_report(path,p,diagnostics=None):
         seen.add(case)
     for case in invalid:states.pop(case,None)
     if diagnostics is not None:
-        diagnostics["public"]=public_failure_diagnostic(obj,rows,states)
+        diagnostics.update({case:case_failure_diagnostic(case,obj,rows,states) for case in CASE_STEPS})
     return states,complete and len(states)==len(CASES)
 
 def report_outcomes(output,p,launched,orderly,diagnostics=None):
@@ -617,6 +938,41 @@ class Collector:
                 "(select object_path from public.pet_attachments where original_filename="+self.filename+")")
         }
 
+    def attachment_scope_counts(self,fresh=False):
+        # Catalog rows only, no object names or IDs returned. Linked means
+        # same-patient metadata exists, NOT verified physical file bytes.
+        scope=("select p.id as pet_id,u.id as user_id from public.pets p "
+               "join public.owners w on w.id=p.owner_id join auth.users u on u.id=w.user_id "
+               "where u.email="+self.roles["ownerNew"]+" and p.name="+self.patient)
+        if fresh:
+            check(self.baseline is not None and not self.baseline["owners"] and not self.baseline["pets"]
+                  and not any(v["email"]==self.p["accounts"]["ownerNew"]["email"] for v in self.baseline["users"]),
+                  "attachment scope baseline identity not absent")
+        else:
+            check(getattr(self,"attachment_baseline",None)=={"linked":0,"unindexed":0},
+                  "attachment scope baseline missing")
+            uid,owner,pet=self.owner()
+            # Existing verified observed actor, singleton owner/pet relationship,
+            # taxonomy and no staff grant predicates; bind exact current IDs.
+            for value in (uid,owner["id"],pet["id"]):
+                check(isinstance(value,str) and UID.fullmatch(value),"attachment scope invalid identity")
+            scope+=" and cast(u.id as text)="+literal(uid)+" and cast(w.id as text)="+literal(owner["id"])+" and cast(p.id as text)="+literal(pet["id"])
+        prefix="'pets/'||cast(s.pet_id as text)||'/owners/'||cast(s.user_id as text)||'/'"
+        query=("select * from (with scoped as ("+scope+"), matched as ("
+               "select o.name,s.pet_id from storage.objects o join scoped s on "
+               "substr(o.name,1,length("+prefix+"))=("+prefix+") "
+               "where o.bucket_id='clinical-attachments'), counted as ("
+               "select count(*) as total,count(*) filter (where exists (select 1 from public.pet_attachments a "
+               "where a.pet_id=m.pet_id and a.object_path=m.name)) as linked from matched m) "
+               "select (select count(*) from scoped) as identities,total,linked from counted) as scoped_counts")
+        row=singleton(self.rows(query))
+        check(set(row)=={"identities","total","linked"} and all(type(v) is int and v>=0 for v in row.values())
+              and row["identities"]==(0 if fresh else 1) and row["linked"]<=row["total"],
+              "attachment scope counts invalid or ambiguous")
+        counts={"linked":row["linked"],"unindexed":row["total"]-row["linked"]}
+        if fresh:check(counts=={"linked":0,"unindexed":0},"attachment scope baseline not empty")
+        return counts
+
     def prepare(self):
         self.baseline=self.snapshot()
         check(not any(row["email"] in [self.p["accounts"][r]["email"] for r in ("ownerNew","applicant")]
@@ -630,6 +986,8 @@ class Collector:
             row=singleton([r for r in self.baseline["fixtures"] if r["id"]==self.p["lifecycleVisits"][key]["id"]])
             check(row["status"]=={"checkIn":"confirmed","noShow":"confirmed","decline":"requested","cancel":"confirmed","complete":"checked_in"}[key],
                   "lifecycle baseline state mismatch")
+        self.attachment_baseline=self.attachment_scope_counts(fresh=True)
+        print("PASS: fresh synthetic owner/patient attachment scope absent; linked=0 unindexed=0 (catalog rows only)",flush=True)
         print("PASS: actual read-only receipt schema and fresh browser-marker baseline; five fixture revisions captured privately",flush=True)
 
     def user(self,role):
@@ -864,6 +1222,13 @@ class Collector:
         print("BROWSER_CREATED_COUNTS:",json.dumps({k:len(self.final[k]) for k in
              ("owners","pets","appointments","staff","memberships","drafts","items","batches","movements","attachments","objects")},sort_keys=True),flush=True)
         print("BROWSER_SESSION_OBSERVATION:",len(self.sessions),"of 2 new actors; observation errors",self.session_probe_errors,flush=True)
+        # Supplemental counts must never change the independent case verdict.
+        try:
+            check(quiescent,"attachment scope requires quiescent browser")
+            counts=self.attachment_scope_counts()
+            print("ATTACHMENT_SCOPE_COUNTS:",json.dumps(counts,sort_keys=True),"catalog-rows-only; bytes-unverified",flush=True)
+        except Exception:
+            print("ATTACHMENT_SCOPE_COUNTS: UNAVAILABLE; catalog-rows-only; bytes-unverified",flush=True)
         checks={
             "owner-register":self.owner,"owner-persistence":self.appointment,"owner-isolation":self.owner_access,
             "staff-request":self.staff_request,"admin-review":self.approval,"staff-persistence":self.branch_access,
@@ -988,7 +1353,7 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
     states,report_valid=report_outcomes(output,p,launched=proc is not None,
                                          orderly=quiescent and not timed_out and not launch_failed and rc in (0,1,2),
                                          diagnostics=diagnostics)
-    publish_public_failure(states,diagnostics.get("public"))
+    publish_case_failures(states,diagnostics)
     if not report_valid:
         print("BROWSER_REPORT_MISSING_OR_INCOMPLETE: unresolved cases UNKNOWN after launch; valid partial states retained",flush=True)
     # No browser stdout, screenshots, packet or raw database rows uploaded.

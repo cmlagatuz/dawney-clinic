@@ -1,4 +1,4 @@
-"""Deterministic offline contracts; no real approval, network, browser or database."""
+"""Offline contracts; no real approvals, network, browser or provider database. SQLite exercises portable scope SQL in memory."""
 import copy
 import datetime as dt
 import json
@@ -8,6 +8,7 @@ import os
 import urllib.error
 import socket
 import ssl
+import sqlite3
 import unittest
 from unittest.mock import Mock, patch
 from receipts import (CASES, OWNER, OWNER_ID, REPO, REPO_ID, PR_ID, BRANCH, WORKFLOW,
@@ -15,7 +16,7 @@ from receipts import (CASES, OWNER, OWNER_ID, REPO, REPO_ID, PR_ID, BRANCH, WORK
     receipt_status, literal, Collector, execute, unavailable_readback,
     GateRefusal, github_read, diagnostic, HISTORICAL_HEAD, HISTORICAL_RUN, HISTORICAL_SOL, HISTORICAL_PM,
     HISTORICAL_EVENT, HISTORICAL_CLOUD, http_reason, host_reader, credential_isolation,
-    PUBLIC_STEPS, PUBLIC_ERRORS, publish_public_failure)
+    PUBLIC_STEPS, PUBLIC_ERRORS, CASE_STEPS, publish_public_failure, publish_case_failures)
 
 class Contract(unittest.TestCase):
     def setUp(self):
@@ -423,6 +424,139 @@ class Contract(unittest.TestCase):
             out.chmod(0o700);path.unlink()
             states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
             self.assertEqual(states["public"],"UNKNOWN");self.assertEqual(diags,{})
+    def test_shared_diagnostics_all_callable_cases(self):
+        self.assertEqual(set(CASE_STEPS),set(CASES)-{"clinical-uncertain","controlled-late-response"})
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            for case,steps in CASE_STEPS.items():
+                for step,category in steps.items():
+                    row=self.public_row(step=step,category=category,viewport="unset",theme="unset")
+                    row["id"]=case;self.report(out,[row])
+                    states,complete=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                    self.assertEqual(diags[case],row["diagnostic"])
+                    self.assertEqual(states[case],"FAIL");self.assertFalse(complete)
+            row=self.public_row(step="file-select",category="file-input");row["id"]="private-attachment"
+            for viewport,theme in (("unset","dark"),("1440x600","unset"),("768x900","light")):
+                row["diagnostic"].update(viewport=viewport,theme=theme)
+                self.report(out,[row]);states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(diags["private-attachment"],row["diagnostic"])
+            with patch("builtins.print") as log:publish_case_failures(states,diags)
+            log.assert_any_call("CASE_FAILURE_DIAGNOSTIC:","private-attachment",json.dumps(row["diagnostic"],sort_keys=True),flush=True)
+    def test_shared_diagnostic_invalid_preserves_partial(self):
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            good=self.public_row(step="file-select",category="file-input");good["id"]="private-attachment"
+            for kw in ({"step":"booking-submit","category":"write"},{"category":"storage"},{"version":True},
+                       {"viewport":"secret-path"},{"theme":"secret-token"},{"errorClass":"secret-error"},
+                       {"extra":"secret-token"},{"step":[]},{"version":1.0}):
+                bad=copy.deepcopy(good);bad["diagnostic"].update(kw)
+                self.report(out,[bad,{"id":"owner-register","status":"PASS_BROWSER"}])
+                states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(states["private-attachment"],"FAIL");self.assertEqual(states["owner-register"],"PASS_BROWSER")
+                self.assertIsNone(diags["private-attachment"])
+                with patch("builtins.print") as log:publish_case_failures(states,diags)
+                log.assert_any_call("CASE_FAILURE_DIAGNOSTIC:","private-attachment","UNAVAILABLE_OR_INVALID",flush=True)
+                self.assertNotIn("secret-",str(log.call_args_list))
+            self.report(out,[self.public_row(viewport="1440x600",theme="dark"),good])
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertIsNone(diags["public"]);self.assertEqual(diags["private-attachment"],good["diagnostic"])
+            self.report(out,[good,good,{"id":"owner-register","status":"PASS_BROWSER"}])
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["private-attachment"],"UNKNOWN");self.assertEqual(states["owner-register"],"PASS_BROWSER")
+            self.assertIsNone(diags["private-attachment"])
+            path=self.report(out,[good,{"id":"clinical","status":"FAIL"}])
+            path.write_text(path.read_text().replace('"id": "clinical"','"id": "private-attachment", "id": "clinical"',1))
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["private-attachment"],"FAIL");self.assertIsNone(diags["private-attachment"])
+            for status in ("PASS_BROWSER","BLOCKED","NOT_RUN"):
+                self.report(out,[{**good,"status":status}]);report_outcomes(out,self.p,True,True,diagnostics=diags)
+                self.assertIsNone(diags["private-attachment"])
+            for old,new in (('"version": 1','"version": 2, "version": 1'),
+                            ('"diagnostic": {','"diagnostic": "secret-token", "diagnostic": {')):
+                path=self.report(out,[good]);path.write_text(path.read_text().replace(old,new,1))
+                states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(states["private-attachment"],"FAIL");self.assertIsNone(diags["private-attachment"])
+            self.report(out,[good],runId="wrong")
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["private-attachment"],"UNKNOWN");self.assertEqual(diags,{})
+    def scope_fixture(self):
+        c=Collector.__new__(Collector)
+        c.run="offline";c.marker="Synthetic offline"
+        c.p={"accounts":{"ownerNew":{"email":"owner-new@example.invalid"}},"speciesId":"dog","breedId":"chow-chow"}
+        c.roles={"ownerNew":literal(c.p["accounts"]["ownerNew"]["email"])};c.patient=literal(c.marker+" patient")
+        uid="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";oid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";pid="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        user={"id":uid,"email":c.p["accounts"]["ownerNew"]["email"],"verified":True,"role":"authenticated"}
+        owner={"id":oid,"user_id":uid,"first_name":"Synthetic","last_name":c.run}
+        pet={"id":pid,"owner_id":oid,"name":c.marker+" patient","species_id":"dog","breed_id":"chow-chow"}
+        c.baseline={"users":[],"owners":[],"pets":[]};c.sessions={"ownerNew"}
+        c.final={"users":[user],"owners":[owner],"pets":[pet],"global_roles":[],"memberships":[]}
+        return c,uid,oid,pid
+    def test_attachment_scope_linked_unindexed_foreign_read_only(self):
+        c,uid,oid,pid=self.scope_fixture()
+        db=sqlite3.connect(":memory:");self.addCleanup(db.close);db.row_factory=sqlite3.Row
+        for schema in ("auth","public","storage"):db.execute("attach database ':memory:' as "+schema)
+        db.executescript("create table auth.users(id text,email text);create table public.owners(id text,user_id text);"
+                         "create table public.pets(id text,owner_id text,name text);"
+                         "create table public.pet_attachments(pet_id text,object_path text);"
+                         "create table storage.objects(bucket_id text,name text);")
+        def read(sql):
+            self.assertTrue(sql.startswith("select "))
+            self.assertEqual(db.execute("pragma query_only").fetchone()[0],1)
+            return [dict(v) for v in db.execute(sql)]
+        c.rows=read;db.execute("pragma query_only=on")
+        c.attachment_baseline=c.attachment_scope_counts(fresh=True)
+        self.assertEqual(c.attachment_baseline,{"linked":0,"unindexed":0})
+        db.execute("pragma query_only=off")
+        db.execute("insert into auth.users values (?,?)",(uid,c.p["accounts"]["ownerNew"]["email"]))
+        db.execute("insert into public.owners values (?,?)",(oid,uid))
+        db.execute("insert into public.pets values (?,?,?)",(pid,oid,c.marker+" patient"))
+        prefix="pets/"+pid+"/owners/"+uid+"/";linked=prefix+"linked.png";orphan=prefix+"unindexed.png"
+        foreign=["pets/other-pet/owners/"+uid+"/foreign.png","pets/"+pid+"/owners/other-owner/foreign.png",
+                 "pets/"+pid+"/owners/"+uid+"-other/foreign.png","pets/"+pid+"/clinic/foreign.png"]
+        db.executemany("insert into storage.objects values (?,?)",[("clinical-attachments",n) for n in [linked,orphan]+foreign]+[("other-bucket",prefix+"other.png")])
+        db.executemany("insert into public.pet_attachments values (?,?)",[(pid,linked),("foreign-pet",orphan),(pid,foreign[0])])
+        db.execute("pragma query_only=on")
+        self.assertEqual(c.attachment_scope_counts(),{"linked":1,"unindexed":1})
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts(fresh=True)
+        db.execute("pragma query_only=off");db.execute("delete from public.pets");db.execute("pragma query_only=on")
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+        db.execute("pragma query_only=off")
+        db.executemany("insert into public.pets values (?,?,?)",[(pid,oid,c.marker+" patient")]*2)
+        db.execute("pragma query_only=on")
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+    def test_attachment_scope_invalid_identity_or_baseline(self):
+        for field in ("users","owners","pets"):
+            for ambiguous in (False,True):
+                c,uid,oid,pid=self.scope_fixture();c.attachment_baseline={"linked":0,"unindexed":0}
+                c.final[field]=c.final[field]*2 if ambiguous else [];c.rows=Mock()
+                with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+                c.rows.assert_not_called()
+        c,uid,oid,pid=self.scope_fixture();c.rows=Mock()
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+        c.rows.assert_not_called()
+        c.attachment_baseline={"linked":0,"unindexed":0};c.sessions=set()
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+        c.rows.assert_not_called();c.sessions={"ownerNew"}
+        for row in ({"identities":0,"total":0,"linked":0},{"identities":2,"total":2,"linked":1},
+                    {"identities":1,"total":0,"linked":1},{"identities":1,"total":True,"linked":0}):
+            c.rows=Mock(return_value=[row])
+            with self.assertRaises(RuntimeError):c.attachment_scope_counts()
+        c.rows=Mock(return_value=[{"identities":0,"total":1,"linked":0}])
+        with self.assertRaises(RuntimeError):c.attachment_scope_counts(fresh=True)
+    def test_attachment_counts_never_promote_failure_or_leak(self):
+        c,uid,oid,pid=self.scope_fixture();c.observe_sessions=Mock();c.session_probe_errors=0;c.tokens={}
+        c.snapshot=Mock(return_value={**c.final,**{k:[] for k in ("appointments","staff","drafts","items","batches","movements","attachments","objects")}})
+        c.attachment_scope_counts=Mock(return_value={"linked":0,"unindexed":1})
+        c.attachment=Mock(side_effect=RuntimeError("private-path-secret"))
+        states=dict.fromkeys(CASES,"NOT_RUN");states["private-attachment"]="FAIL"
+        with patch("builtins.print") as log:result=c.reconcile(states)
+        self.assertEqual(result["private-attachment"],"FAIL")
+        log.assert_any_call("ATTACHMENT_SCOPE_COUNTS:",'{"linked": 0, "unindexed": 1}',"catalog-rows-only; bytes-unverified",flush=True)
+        self.assertNotIn("private-path-secret",str(log.call_args_list))
+        c.attachment_scope_counts.reset_mock()
+        with patch("builtins.print") as log:result=c.reconcile(states,quiescent=False)
+        c.attachment_scope_counts.assert_not_called();self.assertEqual(result["private-attachment"],"FAIL")
+        log.assert_any_call("ATTACHMENT_SCOPE_COUNTS: UNAVAILABLE; catalog-rows-only; bytes-unverified",flush=True)
     def test_literal(self):
         self.assertEqual(literal("a'b"),"'a''b'")
         with self.assertRaises(RuntimeError):literal("a\\b")
