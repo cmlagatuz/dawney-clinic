@@ -45,25 +45,37 @@ export function controlledErrorClass(error){
  }
  return 'OTHER'
 }
-export function createPublicDiagnostic(){
- let step='browser-startup',viewport='unset',theme='unset',firstFailure
+export function createDiagnostic(steps,{initial='browser-startup',extraViewports=[]}={}){
+ let step=initial,viewport='unset',theme='unset',firstFailure
+ const allowedViewports=[...viewports,...extraViewports]
  const mark=name=>{
-  if(!Object.hasOwn(PUBLIC_STEPS,name))throw Error('Unrecognized public diagnostic step')
+  if(!Object.hasOwn(steps,name))throw Error('Unrecognized public diagnostic step')
   step=name
  }
- const target=(w,h,name)=>{
+ const setViewport=(w,h)=>{
   const next=w+'x'+h
-  if(!viewports.includes(next)||!themes.includes(name))throw Error('Unrecognized public diagnostic target')
-  viewport=next;theme=name
+  if(!allowedViewports.includes(next))throw Error('Unrecognized public diagnostic target')
+  viewport=next
+ }
+ const setTheme=name=>{
+  if(!themes.includes(name))throw Error('Unrecognized public diagnostic target')
+  theme=name
+ }
+ const target=(w,h,name)=>{
+  if(!allowedViewports.includes(w+'x'+h)||!themes.includes(name))throw Error('Unrecognized public diagnostic target')
+  setViewport(w,h);setTheme(name)
  }
  const failure=error=>firstFailure??=Object.freeze({
-  version:1,step,category:PUBLIC_STEPS[step],viewport,theme,errorClass:controlledErrorClass(error)
+  version:1,step,category:steps[step],viewport,theme,errorClass:controlledErrorClass(error)
  })
- return {mark,target,failure,step:async(name,fn)=>{
+ return {mark,target,setViewport,setTheme,resetTarget:()=>{viewport='unset';theme='unset'},failure,step:async(name,fn)=>{
+  const parent=step
   mark(name)
   try{return await fn()}catch(error){failure(error);throw error}
+  finally{step=parent}
  }}
 }
+export function createPublicDiagnostic(){return createDiagnostic(PUBLIC_STEPS)}
 
 // The fresh profile may have no data-theme attribute: theme-init only sets a
 // saved theme and ThemeToggle derives its initial state from the OS preference.

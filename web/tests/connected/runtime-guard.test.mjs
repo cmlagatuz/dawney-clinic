@@ -185,3 +185,86 @@ test('nested theme diagnostics distinguish opposite action from explicit target 
  assert.equal(PUBLIC_STEPS['home-viewport-overflow'],'layout')
  assert.equal(PUBLIC_STEPS['locations-viewport-overflow'],'layout')
 })
+
+
+// Offline adapter regression only; no backend response substitution.
+import {CASE_STEPS,createCaseDiagnostic,verifySignedInIdentity} from './case-diagnostics.mjs'
+function identityControl({mobile,expanded=false,correct=true,failClose=false}){
+ const actions=[]
+ return {actions,
+  b:{value:async expr=>{
+   if(expr.includes('matchMedia'))return mobile
+   if(expr.includes('aria-expanded'))return expanded
+   if(expr.includes('innerText'))return (!mobile||expanded)&&correct
+   throw Error('unexpected adapter expression')
+  }},
+  clickSel:async selector=>{actions.push(selector);if(selector==='.mobile-toggle')expanded=true;else if(selector==='.sidebar-close'){if(failClose)throw Error('Chromium protocol command rejected');expanded=false}else throw Error('unexpected selector')},
+  wait:async expr=>{
+   if(expr.includes('aria-modal'))assert.equal(expanded,true)
+   else if(expr.includes('visibility==="visible"'))assert.equal(!mobile||expanded,true)
+   else if(expr.includes('visibility==="hidden"'))assert.equal(expanded,false)
+   else throw Error('unexpected adapter wait')
+  }
+ }
+}
+test('mobile hidden identity requires actual drawer open, same rendered assertion, then close',async()=>{
+ const u=identityControl({mobile:true})
+ assert.equal(await u.b.value('innerText'),false)
+ await verifySignedInIdentity(u,'synthetic@example.test')
+ assert.deepEqual(u.actions,['.mobile-toggle','.sidebar-close'])
+ assert.equal(await u.b.value('innerText'),false)
+})
+test('desktop identity preserves rendered assertion without drawer actions',async()=>{
+ const u=identityControl({mobile:false});await verifySignedInIdentity(u,'synthetic@example.test')
+ assert.deepEqual(u.actions,[])
+})
+test('mobile wrong identity fails with no acceptance bypass',async()=>{
+ const d=createCaseDiagnostic('private-attachment'),u=identityControl({mobile:true,correct:false})
+ await assert.rejects(()=>verifySignedInIdentity(u,'synthetic@example.test',d.step))
+ assert.equal(d.failure(new Error()).step,'auth-visible-identity')
+ assert.equal(d.failure(new Error()).errorClass,'ASSERTION')
+})
+test('drawer close failure remains a failed UI substep',async()=>{
+ const d=createCaseDiagnostic('private-attachment'),u=identityControl({mobile:true,failClose:true})
+ await assert.rejects(()=>verifySignedInIdentity(u,'synthetic@example.test',d.step))
+ assert.equal(d.failure(new Error()).step,'auth-drawer-close')
+})
+test('all callable scenarios have closed diagnostic stages and reject foreign stages',()=>{
+ assert.equal(Object.keys(CASE_STEPS).length,26)
+ for(const id of Object.keys(CASE_STEPS)){
+  const d=createCaseDiagnostic(id)
+  assert.ok(Object.keys(CASE_STEPS[id]).length>20)
+  assert.throws(()=>d.mark('https://private.test/raw'),/Unrecognized/)
+ }
+ const d=createCaseDiagnostic('private-attachment')
+ assert.throws(()=>d.mark('appointment-confirm'),/Unrecognized/)
+ assert.throws(()=>createCaseDiagnostic('unknown'),/Unrecognized/)
+})
+test('attachment first failure survives cleanup, subsequent error and private strings',async()=>{
+ const d=createCaseDiagnostic('private-attachment')
+ d.setViewport(360,740);d.mark('file-select')
+ await assert.rejects(()=>d.step('file-select',async()=>{throw Error('Chromium protocol command rejected')}))
+ d.mark('browser-cleanup');d.resetTarget()
+ const result=d.failure(new Error('private patient id https://private.test/?token=secret'))
+ assert.deepEqual(result,{version:1,step:'file-select',category:'file-input',viewport:'360x740',theme:'unset',errorClass:'CDP_REJECTED'})
+ assert.equal(Object.keys(result).length,6)
+ assert.ok(!JSON.stringify(result).includes('secret'))
+})
+test('successful nested helper restores semantic stage; first nested failure wins',async()=>{
+ const d=createCaseDiagnostic('clinical')
+ d.mark('clinical-write-context')
+ await d.step('auth-route',async()=>42)
+ assert.equal(d.failure(Error('unknown')).step,'clinical-write-context')
+ const x=createCaseDiagnostic('inventory')
+ await assert.rejects(()=>x.step('inventory-write-context',()=>x.step('branch-select',async()=>{throw TypeError('sensitive')})))
+ assert.equal(x.failure(new Error()).step,'branch-select')
+})
+test('target dimensions and theme independently bounded and reset on fresh browser',()=>{
+ const d=createCaseDiagnostic('operations')
+ d.setViewport(1440,600);d.setTheme('dark');d.resetTarget()
+ d.setTheme('light')
+ assert.throws(()=>d.setViewport(999,1),/Unrecognized/)
+ assert.throws(()=>d.setTheme('private'),/Unrecognized/)
+ d.mark('operations-responsive')
+ assert.deepEqual(d.failure(new Error()),{version:1,step:'operations-responsive',category:'layout',viewport:'unset',theme:'light',errorClass:'OTHER'})
+})
