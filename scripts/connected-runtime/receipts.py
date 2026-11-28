@@ -540,7 +540,15 @@ CASE_SPECIFIC_STEPS={
         "fresh-patient-readback":"backend-read",
         "booking-form":"route",
         "booking-patient-select":"input",
+        "booking-patient-ready":"input",
+        "booking-patient-native-setter":"input",
+        "booking-patient-dispatch":"input",
+        "booking-patient-verify":"input",
         "booking-service-select":"input",
+        "booking-service-ready":"input",
+        "booking-service-native-setter":"input",
+        "booking-service-dispatch":"input",
+        "booking-service-verify":"input",
         "booking-date-select":"input",
         "booking-slot-select":"input",
         "booking-concern":"input",
@@ -796,8 +804,8 @@ def publish_case_failures(states,diagnostics):
 def read_report(path,p,diagnostics=None):
     private_regular(path,256_000)
     obj=json.loads(path.read_bytes(),object_pairs_hook=ReportObject)
-    check(isinstance(obj,dict) and obj.get("sourceSha")==p["sourceSha"]
-          and obj.get("webTree")==p["webTree"] and obj.get("runId")==p["runId"]
+    check(isinstance(obj,dict) and all(obj.get(key)==p[key] for key in
+          ("frozenSha","sourceSha","applicationWeb","harnessSha","combinedSha","webTree","runId"))
           and obj.get("runtimeEvidence")==p["runtimeEvidence"]
           and obj.get("evidenceClass")=="isolated-synthetic-real-api-browser-not-hosted","browser report identity mismatch")
     rows=obj.get("results")

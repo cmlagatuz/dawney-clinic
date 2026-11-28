@@ -28,7 +28,31 @@ spec=importlib.util.spec_from_file_location("accepted",ROOT/"scripts/fullstack-s
 b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
-C="9f0090d3881c5b76ced293728a521bc6fbaded45"
+# C is the exact combined browser commit bound to future one-use approvals.
+C="b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7"
+APPLICATION="4c74f802fd98be74f7ba49610ae8607359d0630e"
+HARNESS="72302fe01cef65f6137d90d7b9b1903c0fd97997"
+APPLICATION_WEB="729b827c5ce8048386482df3f34185712dc76946"
+COMBINED_WEB="3ec309cae3960a02dd4023c1ac1934d5dfa8cc09"
+COMBINED_TREE="d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f"
+CANDIDATE_ROWS={
+    ".github/workflows/cloud-booking-performance.yml":("100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"),
+    ".github/workflows/cloud-connected-harness.yml":("100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"),
+    "web/src/booking-contract.d.mts":("100644","ecd160297195031c094976d586716978c935b36a"),
+    "web/src/booking-contract.mjs":("100644","cfa848b29d9f8b52f8023cf8e53eb54334d9226f"),
+    "web/src/public-site/slots.mjs":("100644","1fd5a9ca1f6d30c4af13f4b722d4a316fe4e5366"),
+    "web/tests/booking-performance-route.browser.mjs":("100644","6b089226f4f182f2856572c6d8af6e3c1d45c230"),
+    "web/tests/booking-performance.browser.mjs":("100644","c0471472c7cfcf4523029b5355d8c5b4998f83c6"),
+    "web/tests/booking-performance.test.mjs":("100644","e7f8b78bcdccf4e93fa91ec48a707e5269b8aec3"),
+    "web/tests/connected/README.md":("100644","6d36a553fcca9198352a0691204b13a6158e48c8"),
+    "web/tests/connected/booking-performance.browser.mjs":("100644","b6b3a0b8f48b20841dc6fd8184ad9979075a8c01"),
+    "web/tests/connected/case-diagnostics.mjs":("100644","a00f6e9f4c5ece1d105c035cd89e8da43ad42660"),
+    "web/tests/connected/public-diagnostics.mjs":("100644","3c53a119e1bd52125328685278ec2329459c3bad"),
+    "web/tests/connected/run.mjs":("100644","6b7bdceb44667169dbd4ff2a4dfb33bbc3818ba2"),
+    "web/tests/connected/runtime-guard.mjs":("100644","65be07355a36f86aadba0e4592ba0ef64cd456cd"),
+    "web/tests/connected/runtime-guard.test.mjs":("100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"),
+    "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
+}
 H="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b"
 WEB="f5dc0a98bf82fc75db7a5bf144f23236523505b8"
 ALIAS="dawney-rc2-synthetic.supabase.co"
@@ -42,6 +66,25 @@ def sqlstr(x):
     require(isinstance(x,str) and "'" not in x and "\\" not in x,"unsafe synthetic literal")
     return "'"+x+"'"
 def git(*args,cwd=ROOT): return run(["git",*args],cwd=cwd).decode().strip()
+def verify_candidate(cloud,pristine=False):
+    require(git("rev-parse","HEAD",cwd=cloud)==C
+            and git("rev-parse","HEAD^{tree}",cwd=cloud)==COMBINED_TREE
+            and git("rev-parse","HEAD:web",cwd=cloud)==COMBINED_WEB,"combined candidate identity")
+    require(git("rev-parse",H+":web",cwd=cloud)==WEB
+            and git("rev-parse",APPLICATION+":web",cwd=cloud)==APPLICATION_WEB,"historical/app web identity")
+    for ref in (H,APPLICATION,HARNESS):git("merge-base","--is-ancestor",ref,"HEAD",cwd=cloud)
+    actual=set(git("diff","--name-only","--no-renames",H,"HEAD",cwd=cloud).splitlines())
+    require(actual==set(CANDIDATE_ROWS),"unexpected candidate delta")
+    for path,(mode,blob) in CANDIDATE_ROWS.items():
+        require(git("ls-tree","HEAD","--",path,cwd=cloud)==mode+" blob "+blob+"\t"+path,
+                "candidate blob or mode mismatch")
+    require(not git("-c","core.fileMode=true","status","--porcelain=v1","--untracked-files=all",cwd=cloud),
+            "candidate dirty or untracked")
+    if pristine:
+        require(not git("ls-files","--others",cwd=cloud),"candidate has untracked input before dependencies")
+    require(not git("diff","--name-only",H,"HEAD","--","scripts/browser","web/package-lock.json","supabase","scripts/recovery",cwd=cloud),
+            "immutable backend/driver/locks/recovery changed")
+
 def secure_write(path,data):
     with path.open("xb") as f: f.write(data)
     require(path.stat().st_mode&0o777==0o600,"private file mode")
@@ -572,7 +615,7 @@ insert into public.clinic_service_species values('{fixture_service}','dog');""")
     require(s.sql("select count(*) from public.medicine_catalog where product_code="+sqlstr("UAT-"+runid.upper())+";")=="0","browser SKU not fresh")
     mark("actual seed stock ledger +10 and near-expiry lot, receptionist read/accountant deny, private bytes allow/deny")
     labels={row["slug"]:row["display_name"] for row in s.rows("clinic_branches","select=slug,display_name")}
-    packet={"version":2,"sourceSha":H,"webTree":WEB,"runId":runid,"backendOrigin":"https://"+ALIAS,
+    packet={"version":2,"frozenSha":H,"sourceSha":APPLICATION,"applicationWeb":APPLICATION_WEB,"harnessSha":HARNESS,"combinedSha":C,"webTree":COMBINED_WEB,"runId":runid,"backendOrigin":"https://"+ALIAS,
         "runtime":"isolated-disposable-full-stack","networkIsolation":True,"syntheticOnly":True,"noExternalMail":True,"freshSeed":True,"migrationCount":23,
         "runtimeEvidence":"github-actions-runtime-"+os.environ["GITHUB_RUN_ID"],"mailOrigin":"http://127.0.0.1:54324","publishableKey":pub,"authLinks":False,
         "accounts":accounts,"branchId":b.NAGA,"otherBranchId":b.CAVITE,"branchLabel":labels["naga"],"otherBranchLabel":labels["cavite"],
@@ -596,7 +639,7 @@ def main():
     execution_grant=authorize(event,head,C,attempt,run_id,read=read)
     def recheck():
         require(execution_grant is not None and git("rev-parse","HEAD")==head,"execution source or grant changed")
-        require(git("rev-parse","HEAD",cwd=cloud)==C,"CLOUD checkout changed")
+        verify_candidate(cloud)
         require(authorize(event,head,C,attempt,run_id,previous=execution_grant,read=read)==execution_grant,"execution authority changed")
     print("CONNECTED_EXECUTION_GATE:", "AUTHORIZED_EXACT_OCCURRENCE" if execution_grant else "PREFLIGHT_ONLY",flush=True)
     diagnostic_ok=True
@@ -642,13 +685,10 @@ def main():
             run(["docker","version","--format","{{.Server.Version}}"])
             git("fetch","--no-tags","https://github.com/cmlagatuz/dawney-clinic.git",C)
             git("worktree","add","--detach",str(cloud),C);checked=True
-            require(git("rev-parse","HEAD",cwd=cloud)==C,"wrong CLOUD checkout")
-            require(git("rev-parse",H+":web",cwd=cloud)==WEB,"CLOUD frozen web tree")
-            require(all(x.startswith("web/tests/connected/") for x in git("diff","--name-only",H,"HEAD","--","web",cwd=cloud).splitlines()),"unreviewed CLOUD application changes")
-            require(not git("diff","--name-only",H,"HEAD","--","scripts/browser",cwd=cloud),"browser driver changed")
+            verify_candidate(cloud,pristine=True)
             run(["npm","ci","--ignore-scripts","--no-audit","--no-fund"],cwd=cloud/"web",timeout=180)
             run(["node","--test","web/tests/connected/runtime-guard.test.mjs"],cwd=cloud)
-            mark("exact CLOUD 9f0090d checkout, locked deps and offline contract tests")
+            mark("exact combined booking candidate checkout, locked deps and offline contract tests")
             archive=work/"cli.tar.gz"
             run(["curl","--fail","--silent","--show-error","--location","--max-time","90","--output",str(archive),"https://github.com/supabase/cli/releases/download/v3.0.0/supabase_3.0.0_linux_amd64.tar.gz"])
             require(b.sha(archive.read_bytes())=="eeb61edcd59a4735fcb5e58596574f25d03d420efca779f43ddb307e1cc5c754","CLI archive checksum")

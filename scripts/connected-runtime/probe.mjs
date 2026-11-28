@@ -89,7 +89,7 @@ if(mode==='otp'){
 }else if(mode==='preflight'){
   step='actual-cloud-v2-guard'
   const valid=guard.validatePacket(p,p.runId)
-  guard.verifySource(root)
+  guard.verifySource(root,valid)
   guard.privatePacket(root,packetFile)
   await guard.verifyLocalBackend(valid)
   console.log('PASS: exact CLOUD v2 packet and actual catalog/mail freshness')

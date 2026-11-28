@@ -39,7 +39,7 @@ class Contract(unittest.TestCase):
             "created_at":self.at("09:00:05")}
         self.runs=[copy.deepcopy(self.run)]
         self.now=dt.datetime(2026,11,28,9,5,tzinfo=dt.timezone.utc)
-        self.p={"sourceSha":self.head,"webTree":self.cloud,"runId":"run-offline","runtimeEvidence":"offline-test-only"}
+        self.p={"frozenSha":"f"*40,"sourceSha":self.head,"applicationWeb":"d"*40,"harnessSha":"c"*40,"combinedSha":"e"*40,"webTree":self.cloud,"runId":"run-offline","runtimeEvidence":"offline-test-only"}
     def at(self,t):return "2026-11-28T"+t+"Z"
     def comment(self,cid,body,t):
         return {"id":cid,"body":body,"user":self.owner,"author_association":"OWNER",
@@ -411,7 +411,7 @@ class Contract(unittest.TestCase):
             out=Path(root);out.chmod(0o700);diags={}
             row=self.public_row();path=self.report(out,[row])
             report_outcomes(out,self.p,True,False,diagnostics=diags);self.assertIsNotNone(diags["public"])
-            for field in ("sourceSha","webTree","runId","runtimeEvidence","evidenceClass"):
+            for field in ("frozenSha","sourceSha","applicationWeb","harnessSha","combinedSha","webTree","runId","runtimeEvidence","evidenceClass"):
                 self.report(out,[row],**{field:"wrong"})
                 states,complete=report_outcomes(out,self.p,True,True,diagnostics=diags)
                 self.assertEqual(states["public"],"UNKNOWN");self.assertFalse(complete);self.assertEqual(diags,{})
