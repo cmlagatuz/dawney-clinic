@@ -63,6 +63,11 @@ jobs:
             echo 'Expected only a Supabase publishable key; refuse secret/service_role keys'
             exit 1
           }
+      - name: Exact booking candidate source and negative regression (candidate PR only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'ai/astra/rc2-booking-release-integration-20261129'
+        run: |
+          EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py negative
       - name: Install pinned dependency graph
         working-directory: web
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -71,7 +76,16 @@ jobs:
         run: node scripts/release/mandatory-test-gate.mjs regression 13
       - name: Require complete frontend and release suites before build
         working-directory: .
-        run: node scripts/release/mandatory-test-gate.mjs all 314 9
+        run: |
+          if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py frontend-count > "$RUNNER_TEMP/booking-count"
+            count="$(cat "$RUNNER_TEMP/booking-count")"
+            test "$count" = 318
+            node scripts/release/mandatory-test-gate.mjs all "$count" 9
+            (cd web && node --input-type=module -e 'import {runMandatory} from "../scripts/release/mandatory-test-gate.mjs"; runMandatory({cwd:process.cwd(),command:process.execPath,args:["--test","--test-reporter=tap","tests/booking-performance.test.mjs"],expected:4,label:"booking-performance delta"})')
+          else
+            node scripts/release/mandatory-test-gate.mjs all 314 9
+          fi
       - name: Build static React application
         working-directory: web
         run: npm run build

@@ -18,3 +18,9 @@ export function clinicSlotToUtc(date:string,time:string,timezone:string):string
 export function utcToClinicSlot(utcIso:string,timezone:string):{
  date:string;time:string;timezone:string
 }
+
+/** Scoped to one slot-generation invocation; never a shared timezone cache. */
+export function createClinicTimeConverter(timezone:string):{
+ toUtc:(date:string,time:string)=>string
+ fromUtc:(utcIso:string)=>{date:string;time:string;timezone:string}
+}
