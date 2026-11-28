@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/full-tree-pg17-security.yml'
       - 'scripts/ci/full_tree_pg17.sh'
+      - 'scripts/ci/rc2_booking_candidate_gate.py'
       - 'scripts/ci/pr88_frontend_pins.sh'
       # PR91 four exact CLOUD slot-grid/horizon source/test paths.
       - 'web/src/public-site/slots.mjs'
@@ -122,7 +123,11 @@ jobs:
           bash -n scripts/ci/full_tree_pg17.sh
       - name: Run actual full-tree six + four + Storage correction, RLS and mandatory policy rejection
         run: |
-          EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          else
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
           bash scripts/ci/rc2_frozen_checks.sh full-tree
 
   full-tree-node-typescript-vite:
@@ -150,14 +155,26 @@ jobs:
           test "$VITE_PHASE5A_OPS_UI" = 'false'
       - name: Require final exact web tree plus frozen PR88/PR91/PR94 assertions before Node/Vite
         run: |
-          EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          else
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
           bash scripts/ci/rc2_frozen_checks.sh pr88-frontend
           test "$(git rev-parse HEAD:web/src/public-site/booking-mode.mjs)" = "3f67451f7ca6c70108ea04067d900078d44e48fe"
       - name: Run integrated React/booking/queue contract Node tests and TypeScript/Vite build
         working-directory: web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node ../scripts/release/mandatory-test-gate.mjs frontend 314
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 ../scripts/ci/rc2_booking_candidate_gate.py frontend-count > "$RUNNER_TEMP/booking-count"
+            count="$(cat "$RUNNER_TEMP/booking-count")"
+            test "$count" = 318
+            node ../scripts/release/mandatory-test-gate.mjs frontend "$count"
+            node --input-type=module -e 'import {runMandatory} from "../scripts/release/mandatory-test-gate.mjs"; runMandatory({cwd:process.cwd(),command:process.execPath,args:["--test","--test-reporter=tap","tests/booking-performance.test.mjs"],expected:4,label:"booking-performance delta"})'
+          else
+            node ../scripts/release/mandatory-test-gate.mjs frontend 314
+          fi
           npm run build
           node --check tests/integration/smoke.mjs
       - name: Run Grok-accepted hosted security contract OFFLINE only
@@ -216,7 +233,11 @@ jobs:
           test "$VITE_PHASE5A_OPS_UI" = 'false'
       - name: Require final exact web tree plus frozen PR88/PR91/PR94 assertions before Chromium
         run: |
-          EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          else
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
           bash scripts/ci/rc2_frozen_checks.sh pr88-frontend
           test "$(git rev-parse HEAD:web/src/public-site/booking-mode.mjs)" = "3f67451f7ca6c70108ea04067d900078d44e48fe"
       - name: Locked Vite build from full frontend/backend integration tree
@@ -255,7 +276,11 @@ jobs:
           set -euo pipefail
           (
             cd ..
+            if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          else
             EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
             bash scripts/ci/rc2_frozen_checks.sh pr88-frontend
             test "$(git rev-parse HEAD:web/src/public-site/booking-mode.mjs)" = "3f67451f7ca6c70108ea04067d900078d44e48fe"
           )
@@ -281,7 +306,11 @@ jobs:
           set -euo pipefail
           (
             cd ..
+            if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-booking-release-integration-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_booking_candidate_gate.py verify
+          else
             EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
             bash scripts/ci/rc2_frozen_checks.sh pr88-frontend
             test "$(git rev-parse HEAD:web/src/public-site/booking-mode.mjs)" = "3f67451f7ca6c70108ea04067d900078d44e48fe"
           )
