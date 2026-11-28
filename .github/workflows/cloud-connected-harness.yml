@@ -30,3 +30,17 @@ jobs:
           node web/tests/connected/run.mjs
           code=$?
           test "$code" -eq 2
+  booking-performance-baseline:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/cloud/rc2-connected-browser-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact frozen full-policy Chromium performance (synthetic select only, no backend)
+        run: node web/tests/connected/booking-performance.browser.mjs baseline
