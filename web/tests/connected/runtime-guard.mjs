@@ -5,6 +5,10 @@ import {resolve,relative,isAbsolute,sep,dirname,basename} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 export const RC2='8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b'
 export const WEB='f5dc0a98bf82fc75db7a5bf144f23236523505b8'
+export const APPLICATION='4c74f802fd98be74f7ba49610ae8607359d0630e'
+export const APPLICATION_WEB='729b827c5ce8048386482df3f34185712dc76946'
+export const HARNESS='72302fe01cef65f6137d90d7b9b1903c0fd97997'
+const hex40=/^[0-9a-f]{40}$/
 export const BACKEND='https://dawney-rc2-synthetic.supabase.co'
 // Fixed local Mailpit read-only API; never a caller-controlled mail destination.
 export const MAIL='http://127.0.0.1:54324'
@@ -24,7 +28,7 @@ const catalogId=/^[a-z][a-z0-9-]{1,100}$/
 const syntheticEmail=/^[a-z0-9._+-]+@example\.test$/
 function requireThat(ok,message){if(!ok)throw Error(message)}
 export function validatePacket(p,approval){
- requireThat(p&&p.version===2&&p.sourceSha===RC2&&p.webTree===WEB,'BLOCKED: exact RC2 packet required')
+ requireThat(p&&p.version===2&&p.frozenSha===RC2&&p.sourceSha===APPLICATION&&p.applicationWeb===APPLICATION_WEB&&p.harnessSha===HARNESS&&hex40.test(p.combinedSha??'')&&hex40.test(p.webTree??''),'BLOCKED: exact RC2 packet required')
  requireThat(/^[a-z0-9-]{8,32}$/.test(p.runId??'')&&approval===p.runId,'BLOCKED: matching explicit synthetic run approval required')
  requireThat(p.backendOrigin===BACKEND&&p.runtime==='isolated-disposable-full-stack'&&p.networkIsolation===true&&p.syntheticOnly===true&&p.noExternalMail===true&&p.freshSeed===true&&p.migrationCount===23,'BLOCKED: ASTRA isolated runtime and all 23 migrations required')
  requireThat(p.mailOrigin===MAIL,'BLOCKED: exact local mail sink required')
@@ -114,14 +118,22 @@ export function validateCatalogRows(p,species,breeds){
  requireThat(Array.isArray(breeds)&&breeds.length===1&&breeds[0]?.id===p.breedId&&breeds[0].species_id===p.speciesId&&breeds[0].is_active===true&&['curated','staff_reviewed'].includes(breeds[0].review_status),'BLOCKED: missing, inactive, pending or mismatched synthetic breed')
 }
 
-export function verifySource(root){
+// Closed reviewed full-tree delta, excluding this self-referential guard blob.
+// Host independently pins the entire combined commit/tree including this guard.
+const candidateRows=[[".github/workflows/cloud-booking-performance.yml","100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"],[".github/workflows/cloud-connected-harness.yml","100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"],["web/src/booking-contract.d.mts","100644","ecd160297195031c094976d586716978c935b36a"],["web/src/booking-contract.mjs","100644","cfa848b29d9f8b52f8023cf8e53eb54334d9226f"],["web/src/public-site/slots.mjs","100644","1fd5a9ca1f6d30c4af13f4b722d4a316fe4e5366"],["web/tests/booking-performance-route.browser.mjs","100644","6b089226f4f182f2856572c6d8af6e3c1d45c230"],["web/tests/booking-performance.browser.mjs","100644","c0471472c7cfcf4523029b5355d8c5b4998f83c6"],["web/tests/booking-performance.test.mjs","100644","e7f8b78bcdccf4e93fa91ec48a707e5269b8aec3"],["web/tests/connected/booking-performance.browser.mjs","100644","b6b3a0b8f48b20841dc6fd8184ad9979075a8c01"],["web/tests/connected/case-diagnostics.mjs","100644","a00f6e9f4c5ece1d105c035cd89e8da43ad42660"],["web/tests/connected/public-diagnostics.mjs","100644","3c53a119e1bd52125328685278ec2329459c3bad"],["web/tests/connected/README.md","100644","6d36a553fcca9198352a0691204b13a6158e48c8"],["web/tests/connected/run.mjs","100644","6b7bdceb44667169dbd4ff2a4dfb33bbc3818ba2"],["web/tests/connected/runtime-guard.test.mjs","100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"],["web/tests/fixtures/booking-frozen-reference.mjs","100644","846ec532df427cb6737b178de2d7f6daf542256c"]]
+export function verifySource(root,p){
  const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
- requireThat(git('rev-parse',RC2+':web')===WEB,'BLOCKED: frozen web object mismatch')
- const changes=git('diff','--name-only',RC2,'--','web').split('\n').filter(Boolean)
- requireThat(changes.every(p=>p.startsWith('web/tests/connected/')),'BLOCKED: non-harness web changes')
- requireThat(!git('diff','--name-only',RC2,'--','scripts/browser'),'BLOCKED: accepted Chromium driver changed')
- const untracked=git('ls-files','--others','--exclude-standard','--','web','scripts/browser').split('\n').filter(Boolean)
- requireThat(untracked.every(p=>p.startsWith('web/tests/connected/')),'BLOCKED: unexpected untracked web input')
+ requireThat(p&&git('rev-parse','HEAD')===p.combinedSha&&git('rev-parse','HEAD:web')===p.webTree,'BLOCKED: combined checkout identity')
+ requireThat(git('rev-parse',RC2+':web')===WEB&&git('rev-parse',APPLICATION+':web')===APPLICATION_WEB,'BLOCKED: historical source identity')
+ git('merge-base','--is-ancestor',APPLICATION,'HEAD');git('merge-base','--is-ancestor',HARNESS,'HEAD')
+ const expected=new Map(candidateRows.map(([path,mode,blob])=>[path,mode+' blob '+blob]))
+ const self='web/tests/connected/runtime-guard.mjs'
+ expected.set(self,git('ls-tree','HEAD','--',self).split('\t')[0])
+ const actual=git('diff','--name-only','--no-renames',RC2,'HEAD').split('\n').filter(Boolean)
+ requireThat(actual.length===expected.size&&actual.every(path=>expected.has(path)),'BLOCKED: unauthorized source delta')
+ for(const [path,row] of expected)requireThat(git('ls-tree','HEAD','--',path)===row+'\t'+path,'BLOCKED: candidate blob/mode mismatch')
+ requireThat(!git('status','--porcelain=v1','--untracked-files=all'),'BLOCKED: dirty or untracked source')
+ requireThat(!git('diff','--name-only',RC2,'HEAD','--','scripts/browser','web/package-lock.json','supabase','scripts/recovery'),'BLOCKED: immutable driver/locks/backend/recovery')
  for(const dir of [root,resolve(root,'web')]){
   requireThat(!readdirSync(dir).some(n=>n==='.env'||(n.startsWith('.env.')&&n!=='.env.example')),'BLOCKED: remove runtime-specific environment files from disposable checkout')
  }

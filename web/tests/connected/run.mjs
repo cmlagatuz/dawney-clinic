@@ -23,7 +23,7 @@ if(!packetPath||!outputPath){console.error('BLOCKED: ASTRA runtime packet and ne
 let p,out
 try{
  p=validatePacket(JSON.parse(await readFile(privatePacket(root,packetPath),'utf8')),process.env.DAWNEY_CONNECTED_APPROVAL)
- verifySource(root)
+ verifySource(root,p)
  out=outsideCheckout(root,outputPath)
  await verifyLocalBackend(p)
 }catch{console.error('BLOCKED: runtime/source/approval preflight failed; no browser started');process.exit(2)}
@@ -34,7 +34,7 @@ let activeDiagnostic,activeCase
 const directStep=(_name,fn)=>fn()
 const mark=name=>activeDiagnostic.mark(name)
 const cases=['public','owner-register','owner-persistence','owner-isolation','staff-request','admin-review','staff-persistence','operations','owner-status','clinical','clinical-admin','clinical-role-denial','inventory','pharmacy','inventory-edit','accountant-denial','session-transition','network-retry','owner-cancel','finance-unavailable','private-attachment','attachment-owner-isolation','email-callback','email-recovery','accessibility-mobile','clinical-uncertain','controlled-late-response','additional-lifecycle']
-const report=async()=>writeFile(resolve(out,'result.json'),JSON.stringify({sourceSha:RC2,webTree:WEB,runId:p.runId,runtimeEvidence:p.runtimeEvidence,evidenceClass:'isolated-synthetic-real-api-browser-not-hosted',results:cases.map(id=>results.find(x=>x.id===id)??{id,status:'NOT_RUN'})},null,2),{mode:0o600})
+const report=async()=>writeFile(resolve(out,'result.json'),JSON.stringify({frozenSha:p.frozenSha,sourceSha:p.sourceSha,applicationWeb:p.applicationWeb,harnessSha:p.harnessSha,combinedSha:p.combinedSha,webTree:p.webTree,runId:p.runId,runtimeEvidence:p.runtimeEvidence,evidenceClass:'isolated-synthetic-real-api-browser-not-hosted',results:cases.map(id=>results.find(x=>x.id===id)??{id,status:'NOT_RUN'})},null,2),{mode:0o600})
 let previewServer,failed=false,blocked=false,origin,fileDir
 const marker='Synthetic '+p.runId
 const pet=marker+' patient',concern=marker+' appointment',draft=marker+' encounter'
