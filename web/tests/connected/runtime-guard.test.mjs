@@ -188,7 +188,7 @@ test('nested theme diagnostics distinguish opposite action from explicit target 
 
 
 // Offline adapter regression only; no backend response substitution.
-import {CASE_STEPS,createCaseDiagnostic,verifySignedInIdentity} from './case-diagnostics.mjs'
+import {CASE_STEPS,createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './case-diagnostics.mjs'
 function identityControl({mobile,expanded=false,correct=true,failClose=false}){
  const actions=[]
  return {actions,
@@ -267,4 +267,35 @@ test('target dimensions and theme independently bounded and reset on fresh brows
  assert.throws(()=>d.setTheme('private'),/Unrecognized/)
  d.mark('operations-responsive')
  assert.deepEqual(d.failure(new Error()),{version:1,step:'operations-responsive',category:'layout',viewport:'unset',theme:'light',errorClass:'OTHER'})
+})
+
+test('booking patient and service localize readiness/setter/dispatch/verify independently',async()=>{
+ for(const prefix of ['booking-patient','booking-service']){
+  for(const phase of ['ready','native-setter','dispatch','verify']){
+   const d=createCaseDiagnostic('owner-persistence')
+   const seen=[]
+   const step=(name,fn)=>d.step(name,async()=>{seen.push(name);if(name===prefix+'-'+phase)throw Error('Chromium command timed out');return fn()})
+   await assert.rejects(()=>fillBookingSelect({wait:async()=>{},b:{value:async()=>true}},'fixtureSelect','fixture',prefix,step))
+   assert.equal(d.failure(Error()).step,prefix+'-'+phase)
+   assert.equal(d.failure(Error()).errorClass,'CDP_TIMEOUT')
+   assert.equal(seen.at(-1),prefix+'-'+phase)
+  }
+ }
+})
+test('booking selection performs enabled-option checks, native setter, real events and exact readback without retries',async()=>{
+ const calls=[],d=createCaseDiagnostic('owner-persistence')
+ await fillBookingSelect({wait:async expr=>calls.push(expr),b:{value:async expr=>{calls.push(expr);return true}}},'fixtureSelect','fixture','booking-service',d.step)
+ assert.equal(calls.length,4)
+ for(const expr of calls)assert.match(expr,/HTMLSelectElement.*!e.disabled.*!o.disabled/)
+ assert.match(calls[1],/getOwnPropertyDescriptor.*set.call/)
+ assert.match(calls[2],/dispatchEvent\(new Event\("input".*dispatchEvent\(new Event\("change"/)
+ assert.match(calls[3],/return e.value==="fixture"/)
+})
+test('booking selection fails closed on setter drift or readback failure',async()=>{
+ for(const failure of [1,2,3]){
+  let calls=0;const d=createCaseDiagnostic('owner-persistence')
+  await assert.rejects(()=>fillBookingSelect({wait:async()=>{},b:{value:async()=>++calls!==failure}},'fixtureSelect','fixture','booking-patient',d.step))
+  assert.equal(calls,failure)
+  assert.equal(d.failure(Error()).step,'booking-patient-'+['native-setter','dispatch','verify'][failure-1])
+ }
 })

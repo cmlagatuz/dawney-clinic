@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import {BACKEND,RC2,WEB,flags,validatePacket,verifyLocalBackend,verifySource,outsideCheckout,privatePacket,requireEmptySignupMailbox,waitForSignupOtp,waitForSignupLink,requireEmptyRecoveryMailbox,waitForRecoveryLink,LINK_PORT} from './runtime-guard.mjs'
 import {withChromium} from '../../../scripts/browser/cdp.mjs'
 import {setExplicitTheme} from './public-diagnostics.mjs'
-import {createCaseDiagnostic,verifySignedInIdentity} from './case-diagnostics.mjs'
+import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './case-diagnostics.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -377,8 +377,9 @@ try{
   mark('booking-patient-select')
   await u.wait('!!('+petExpr+')&&Array.from(('+petExpr+').options).some(o=>o.textContent.includes('+q(pet)+')&&!o.disabled)')
   const petId=await u.b.value('Array.from(('+petExpr+').options).find(o=>o.textContent.includes('+q(pet)+')).value')
+  await fillBookingSelect(u,petExpr,petId,'booking-patient',activeDiagnostic.step)
   mark('booking-service-select')
-  await u.fillExpr(petExpr,petId);await u.fill('Service',p.serviceId,form)
+  await fillBookingSelect(u,u.field('Service',form),p.serviceId,'booking-service',activeDiagnostic.step)
   // Fixture contract requires exactly one approved resource for this service.
   mark('booking-date-select')
   await u.wait('!!('+u.field('Date',form)+')&&('+u.field('Date',form)+').options.length>1')

@@ -101,7 +101,15 @@ const specific={
   "fresh-patient-readback": "backend-read",
   "booking-form": "route",
   "booking-patient-select": "input",
+  "booking-patient-ready": "input",
+  "booking-patient-native-setter": "input",
+  "booking-patient-dispatch": "input",
+  "booking-patient-verify": "input",
   "booking-service-select": "input",
+  "booking-service-ready": "input",
+  "booking-service-native-setter": "input",
+  "booking-service-dispatch": "input",
+  "booking-service-verify": "input",
   "booking-date-select": "input",
   "booking-slot-select": "input",
   "booking-concern": "input",
@@ -333,4 +341,19 @@ export async function verifySignedInIdentity(u,email,step=(_name,fn)=>fn()){
   await step('auth-drawer-close',()=>u.clickSel('.sidebar-close'))
   await step('auth-drawer-close',()=>u.wait('!document.querySelector(".app-content").inert&&document.querySelector(".mobile-toggle").getAttribute("aria-expanded")==="false"&&getComputedStyle(document.querySelector(".sidebar-bottom")).visibility==="hidden"'))
  }
+}
+
+// Booking only: retain the enabled exact option, native setter, bubbling
+// input/change, and exact selected value. Separate CDP calls localize a stall
+// without changing the 15-second transport limit or retrying a write/event.
+// Fail if a rerender changes the selected option between commands.
+export async function fillBookingSelect(u,expr,value,prefix,step){
+ if(!['booking-patient','booking-service'].includes(prefix))throw Error('Unrecognized booking selection')
+ const q=JSON.stringify
+ const eligible='e instanceof HTMLSelectElement&&!e.disabled&&Array.from(e.options).some(o=>o.value==='+q(value)+'&&!o.disabled)'
+ const evaluate=body=>'(()=>{const e='+expr+';if(!('+eligible+'))return false;'+body+'})()'
+ await step(prefix+'-ready',()=>u.wait(evaluate('return true')))
+ await step(prefix+'-native-setter',async()=>assert.equal(await u.b.value(evaluate('Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(e,'+q(value)+');return e.value==='+q(value))),true))
+ await step(prefix+'-dispatch',async()=>assert.equal(await u.b.value(evaluate('if(e.value!=='+q(value)+')return false;e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return e.value==='+q(value))),true))
+ await step(prefix+'-verify',async()=>assert.equal(await u.b.value(evaluate('return e.value==='+q(value))),true))
 }
