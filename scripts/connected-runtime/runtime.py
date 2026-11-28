@@ -28,7 +28,7 @@ spec=importlib.util.spec_from_file_location("accepted",ROOT/"scripts/fullstack-s
 b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
-C="2bb4818fe35a0048b64697c91ca90e5c58503aad"
+C="91d5885795ff8e9ca96b4cb3c68c2a87e6686ebb"
 H="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b"
 WEB="f5dc0a98bf82fc75db7a5bf144f23236523505b8"
 ALIAS="dawney-rc2-synthetic.supabase.co"
@@ -648,7 +648,7 @@ def main():
             require(not git("diff","--name-only",H,"HEAD","--","scripts/browser",cwd=cloud),"browser driver changed")
             run(["npm","ci","--ignore-scripts","--no-audit","--no-fund"],cwd=cloud/"web",timeout=180)
             run(["node","--test","web/tests/connected/runtime-guard.test.mjs"],cwd=cloud)
-            mark("exact CLOUD 2bb4818 checkout, locked deps and offline contract tests")
+            mark("exact CLOUD 91d5885 checkout, locked deps and offline contract tests")
             archive=work/"cli.tar.gz"
             run(["curl","--fail","--silent","--show-error","--location","--max-time","90","--output",str(archive),"https://github.com/supabase/cli/releases/download/v3.0.0/supabase_3.0.0_linux_amd64.tar.gz"])
             require(b.sha(archive.read_bytes())=="eeb61edcd59a4735fcb5e58596574f25d03d420efca779f43ddb307e1cc5c754","CLI archive checksum")

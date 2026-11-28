@@ -326,6 +326,7 @@ def authorize(event,head,cloud,attempt,run_id,previous=None,read=github_read,now
 # authorization grant, never calls clearance()/authorize()/execute(), and
 # does not modify, apply or reuse the consumed approval occurrence.
 HISTORICAL_HEAD="1f6c8e953cb7a1149ade5e264e04634363eb9db3"
+HISTORICAL_CLOUD="2bb4818fe35a0048b64697c91ca90e5c58503aad"
 HISTORICAL_RUN=46133533360
 HISTORICAL_SOL=7237665803
 HISTORICAL_PM=7237667236
@@ -354,8 +355,8 @@ def diagnostic(event,head,cloud,attempt,run_id,read=github_read):
     def old_comments():
         sol=read("/issues/comments/"+str(HISTORICAL_SOL))
         pm=read("/issues/comments/"+str(HISTORICAL_PM))
-        a=approval_comment(sol,HISTORICAL_SOL,"SOL CONNECTED RUNTIME AND RECEIPT PASS "+HISTORICAL_HEAD+" "+cloud)
-        b=approval_comment(pm,HISTORICAL_PM,"PM CONNECTED EXECUTION CLEARANCE "+HISTORICAL_HEAD+" "+cloud+" SOL="+str(HISTORICAL_SOL))
+        a=approval_comment(sol,HISTORICAL_SOL,"SOL CONNECTED RUNTIME AND RECEIPT PASS "+HISTORICAL_HEAD+" "+HISTORICAL_CLOUD)
+        b=approval_comment(pm,HISTORICAL_PM,"PM CONNECTED EXECUTION CLEARANCE "+HISTORICAL_HEAD+" "+HISTORICAL_CLOUD+" SOL="+str(HISTORICAL_SOL))
         return a,b
     def old_run():
         run=read("/actions/runs/"+str(HISTORICAL_RUN))
@@ -416,9 +417,64 @@ def private_regular(path,limit):
           and stat.S_IMODE(st.st_mode)==0o600 and st.st_size<=limit,"private evidence file contract")
     return st
 
-def read_report(path,p):
+PUBLIC_STEPS={
+    "browser-startup":"startup","network-enable":"startup","home-navigation":"route",
+    "home-viewport-apply":"layout","home-viewport-dimensions":"layout","home-viewport-overflow":"layout",
+    "locations-viewport-apply":"layout","locations-viewport-dimensions":"layout","locations-viewport-overflow":"layout",
+    "theme":"theme","theme-read":"theme","theme-opposite-available":"theme",
+    "theme-opposite-click":"theme","theme-opposite-confirm":"theme","theme-target-click":"theme",
+    "theme-target-confirm":"theme","home-name":"content","home-hours":"content",
+    "screenshot-name":"screenshot","screenshot-origin":"screenshot","screenshot-password":"screenshot",
+    "screenshot-capture":"screenshot","screenshot-write":"screenshot","mobile-menu-visibility":"keyboard",
+    "mobile-menu-open":"keyboard","mobile-menu-expanded":"keyboard","mobile-menu-escape":"keyboard",
+    "mobile-menu-focus-return":"keyboard","mobile-menu-reopen":"keyboard","services-link-focus":"keyboard",
+    "services-link-enter":"keyboard","services-route":"route","services-heading":"content",
+    "services-main-focus":"keyboard","service-consultations":"content","service-vaccinations":"content",
+    "service-deworming":"content","service-diagnostics":"content","service-surgery":"content",
+    "service-dental":"content","service-grooming":"content","service-hospitalization":"content",
+    "locations-navigation":"route","locations-naga":"content","locations-cavite":"content",
+    "locations-sunday":"content","locations-card-count":"content","locations-link-count":"link",
+    "about-navigation":"route","contact-navigation":"route","booking-navigation":"route",
+    "booking-heading":"content","booking-reader":"backend-read","anonymous-booking-denial":"anonymous-denial",
+    "protected-navigation":"route","protected-redirect":"anonymous-denial","signin-input-size":"layout",
+    "browser-cleanup":"cleanup",
+}
+PUBLIC_DIAGNOSTIC_KEYS=frozenset(("version","step","category","viewport","theme","errorClass"))
+PUBLIC_VIEWPORTS=frozenset(("360x740","768x900","1440x900"))
+PUBLIC_THEMES=frozenset(("light","dark"))
+PUBLIC_ERRORS=frozenset(("ASSERTION","TYPE_ERROR","UI_TIMEOUT","CDP_TIMEOUT","CDP_REJECTED",
+                         "PAGE_EVALUATION","CDP_CLOSED","CHROMIUM_STARTUP","IO_ERROR","OTHER"))
+
+class ReportObject(dict):
+    # Preserve existing JSON last-value parsing for case results. Separately
+    # reject ambiguous objects for optional diagnostic publication.
+    def __init__(self,pairs):
+        super().__init__(pairs)
+        self.duplicate_keys=len(pairs)!=len(self)
+
+def public_failure_diagnostic(obj,rows,states):
+    if states.get("public")!="FAIL" or getattr(obj,"duplicate_keys",False):return None
+    matches=[row for row in rows if isinstance(row,dict) and row.get("id")=="public"]
+    if len(matches)!=1 or getattr(matches[0],"duplicate_keys",False):return None
+    value=matches[0].get("diagnostic")
+    if not isinstance(value,dict) or getattr(value,"duplicate_keys",False) or set(value)!=PUBLIC_DIAGNOSTIC_KEYS:return None
+    if type(value["version"]) is not int or value["version"]!=1:return None
+    if any(type(value[k]) is not str for k in PUBLIC_DIAGNOSTIC_KEYS-{"version"}):return None
+    step=value["step"];category=value["category"];viewport=value["viewport"];theme=value["theme"];error=value["errorClass"]
+    if PUBLIC_STEPS.get(step)!=category or error not in PUBLIC_ERRORS:return None
+    if not ((viewport=="unset" and theme=="unset") or (viewport in PUBLIC_VIEWPORTS and theme in PUBLIC_THEMES)):return None
+    # Reconstruct only six validated closed values; never return the raw row.
+    return {"version":1,"step":step,"category":PUBLIC_STEPS[step],"viewport":viewport,"theme":theme,"errorClass":error}
+
+def publish_public_failure(states,value):
+    # Diagnostic evidence is supplemental, never an authorization or receipt.
+    if states.get("public") not in ("FAIL","UNKNOWN"):return
+    print("PUBLIC_FAILURE_DIAGNOSTIC:",json.dumps(value,sort_keys=True) if value is not None
+          else "UNAVAILABLE_OR_INVALID",flush=True)
+
+def read_report(path,p,diagnostics=None):
     private_regular(path,256_000)
-    obj=json.loads(path.read_bytes())
+    obj=json.loads(path.read_bytes(),object_pairs_hook=ReportObject)
     check(isinstance(obj,dict) and obj.get("sourceSha")==p["sourceSha"]
           and obj.get("webTree")==p["webTree"] and obj.get("runId")==p["runId"]
           and obj.get("runtimeEvidence")==p["runtimeEvidence"]
@@ -435,18 +491,21 @@ def read_report(path,p):
         else:states[case]=row["status"]
         seen.add(case)
     for case in invalid:states.pop(case,None)
+    if diagnostics is not None:
+        diagnostics["public"]=public_failure_diagnostic(obj,rows,states)
     return states,complete and len(states)==len(CASES)
 
-def report_outcomes(output,p,launched,orderly):
+def report_outcomes(output,p,launched,orderly,diagnostics=None):
     # A child may have committed a write before publishing its first/next
     # result. Absence or corruption is unknown, never proof of nonexecution.
     fallback="UNKNOWN" if launched else "NOT_RUN"
     states=dict.fromkeys(CASES,fallback)
+    if diagnostics is not None:diagnostics.clear()
     try:
         st=output.lstat()
         check(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid()
               and stat.S_IMODE(st.st_mode)==0o700,"private browser output directory")
-        reported,complete=read_report(output/"result.json",p)
+        reported,complete=read_report(output/"result.json",p,diagnostics=diagnostics)
     except Exception:return states,False
     # The pinned CLOUD runner appends both intentionally blocked fault
     # controls only after traversing its case sequence. An exit code alone
@@ -925,8 +984,11 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
     print("BROWSER_NAMESPACE_QUIESCENT:",str(quiescent).lower(),flush=True)
     rc=proc.returncode if proc is not None else None
     print("BROWSER_EXIT:",rc,"timeout="+str(timed_out).lower(),flush=True)
+    diagnostics={}
     states,report_valid=report_outcomes(output,p,launched=proc is not None,
-                                         orderly=quiescent and not timed_out and not launch_failed and rc in (0,1,2))
+                                         orderly=quiescent and not timed_out and not launch_failed and rc in (0,1,2),
+                                         diagnostics=diagnostics)
+    publish_public_failure(states,diagnostics.get("public"))
     if not report_valid:
         print("BROWSER_REPORT_MISSING_OR_INCOMPLETE: unresolved cases UNKNOWN after launch; valid partial states retained",flush=True)
     # No browser stdout, screenshots, packet or raw database rows uploaded.

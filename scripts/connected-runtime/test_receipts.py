@@ -14,7 +14,8 @@ from receipts import (CASES, OWNER, OWNER_ID, REPO, REPO_ID, PR_ID, BRANCH, WORK
     WORKFLOW_ID, LABEL, requested, clearance, authorize, read_report, report_outcomes,
     receipt_status, literal, Collector, execute, unavailable_readback,
     GateRefusal, github_read, diagnostic, HISTORICAL_HEAD, HISTORICAL_RUN, HISTORICAL_SOL, HISTORICAL_PM,
-    HISTORICAL_EVENT, http_reason, host_reader, credential_isolation)
+    HISTORICAL_EVENT, HISTORICAL_CLOUD, http_reason, host_reader, credential_isolation,
+    PUBLIC_STEPS, PUBLIC_ERRORS, publish_public_failure)
 
 class Contract(unittest.TestCase):
     def setUp(self):
@@ -269,8 +270,8 @@ class Contract(unittest.TestCase):
             self.assertNotIn("secret",str(cm.exception))
     def test_diagnostic_only_synchronize_never_grants(self):
         event={**self.event,"action":"synchronize"}
-        sol=self.comment(HISTORICAL_SOL,"SOL CONNECTED RUNTIME AND RECEIPT PASS "+HISTORICAL_HEAD+" "+self.cloud,"09:00:00")
-        pm=self.comment(HISTORICAL_PM,"PM CONNECTED EXECUTION CLEARANCE "+HISTORICAL_HEAD+" "+self.cloud+" SOL="+str(HISTORICAL_SOL),"09:00:02")
+        sol=self.comment(HISTORICAL_SOL,"SOL CONNECTED RUNTIME AND RECEIPT PASS "+HISTORICAL_HEAD+" "+HISTORICAL_CLOUD,"09:00:00")
+        pm=self.comment(HISTORICAL_PM,"PM CONNECTED EXECUTION CLEARANCE "+HISTORICAL_HEAD+" "+HISTORICAL_CLOUD+" SOL="+str(HISTORICAL_SOL),"09:00:02")
         old={**self.run,"id":HISTORICAL_RUN,"head_sha":HISTORICAL_HEAD,"status":"completed","conclusion":"failure"}
         history=[{**self.events[0],"id":HISTORICAL_EVENT,"label":{"name":LABEL+"-"+str(HISTORICAL_SOL)+"-"+str(HISTORICAL_PM)}}]
         def read(path):
@@ -347,6 +348,81 @@ class Contract(unittest.TestCase):
                               read=lambda path:github_read(path,token="fake-test-token"),now=self.now)
                 self.assertEqual((cm.exception.stage,cm.exception.code),(stage,"HTTP_403"))
                 opener.return_value.open.assert_called_once()
+    def public_row(self,**kw):
+        diagnostic={"version":1,"step":"theme-target-click","category":"theme",
+                    "viewport":"360x740","theme":"light","errorClass":"UI_TIMEOUT"}
+        diagnostic.update(kw)
+        return {"id":"public","status":"FAIL","diagnostic":diagnostic}
+    def test_public_diagnostic_closed_vocabulary_and_exact_output(self):
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            for step,category in PUBLIC_STEPS.items():
+                row=self.public_row(step=step,category=category,viewport="unset",theme="unset")
+                self.report(out,[row,{"id":"clinical","status":"FAIL"}])
+                states,complete=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(diags["public"],row["diagnostic"])
+                self.assertEqual(states["public"],"FAIL")
+                self.assertEqual(states["clinical"],"FAIL");self.assertFalse(complete)
+            for error in PUBLIC_ERRORS:
+                row=self.public_row(errorClass=error)
+                self.report(out,[row])
+                states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(diags["public"],row["diagnostic"])
+            with patch("builtins.print") as log:
+                publish_public_failure(states,diags["public"])
+            log.assert_called_once_with("PUBLIC_FAILURE_DIAGNOSTIC:",json.dumps(row["diagnostic"],sort_keys=True),flush=True)
+    def test_invalid_public_diagnostic_preserves_case_status(self):
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            for kw in ({"version":True},{"version":1.0},{"version":2},{"step":"secret-url"},
+                       {"category":"backend-read"},{"viewport":"secret-url"},{"theme":"unset"},
+                       {"viewport":"unset"},{"theme":[]},{"errorClass":"secret-token"},
+                       {"extra":"secret-token"},{"step":{}},{"errorClass":None}):
+                with self.subTest(kw=list(kw)):
+                    self.report(out,[self.public_row(**kw),{"id":"clinical","status":"PASS_BROWSER"}])
+                    states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                    self.assertIsNone(diags["public"])
+                    self.assertEqual(states["public"],"FAIL");self.assertEqual(states["clinical"],"PASS_BROWSER")
+                    with patch("builtins.print") as log:publish_public_failure(states,diags["public"])
+                    log.assert_called_once_with("PUBLIC_FAILURE_DIAGNOSTIC:","UNAVAILABLE_OR_INVALID",flush=True)
+            row=self.public_row();del row["diagnostic"]["theme"]
+            self.report(out,[row]);states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["public"],"FAIL");self.assertIsNone(diags["public"])
+    def test_public_diagnostic_duplicate_and_wrong_case_refusal(self):
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            row=self.public_row()
+            self.report(out,[row,row]);states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["public"],"UNKNOWN");self.assertIsNone(diags["public"])
+            for status in ("PASS_BROWSER","BLOCKED","NOT_RUN"):
+                self.report(out,[{**row,"status":status}])
+                states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertIsNone(diags["public"])
+            for old,new in (('"version": 1','"version": 2, "version": 1'),
+                            ('"diagnostic": {','"diagnostic": "secret-token", "diagnostic": {'),
+                            ('"id": "public"','"id": "clinical", "id": "public"')):
+                path=self.report(out,[row]);raw=path.read_text()
+                self.assertIn(old,raw);path.write_text(raw.replace(old,new,1))
+                states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+                self.assertEqual(states["public"],"FAIL");self.assertIsNone(diags["public"])
+    def test_public_diagnostic_custody_identity_and_missing_report(self):
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root);out.chmod(0o700);diags={}
+            row=self.public_row();path=self.report(out,[row])
+            report_outcomes(out,self.p,True,False,diagnostics=diags);self.assertIsNotNone(diags["public"])
+            for field in ("sourceSha","webTree","runId","runtimeEvidence","evidenceClass"):
+                self.report(out,[row],**{field:"wrong"})
+                states,complete=report_outcomes(out,self.p,True,True,diagnostics=diags)
+                self.assertEqual(states["public"],"UNKNOWN");self.assertFalse(complete);self.assertEqual(diags,{})
+            path=self.report(out,[row]);path.chmod(0o644)
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["public"],"UNKNOWN");self.assertEqual(diags,{})
+            path.chmod(0o600);out.chmod(0o755)
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["public"],"UNKNOWN");self.assertEqual(diags,{})
+            out.chmod(0o700);path.unlink()
+            states,_=report_outcomes(out,self.p,True,False,diagnostics=diags)
+            self.assertEqual(states["public"],"UNKNOWN");self.assertEqual(diags,{})
     def test_literal(self):
         self.assertEqual(literal("a'b"),"'a''b'")
         with self.assertRaises(RuntimeError):literal("a\\b")
