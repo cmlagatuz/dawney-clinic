@@ -173,3 +173,15 @@ test('public diagnostic vocabulary rejects arbitrary stage or viewport/theme; su
  const f=d.failure(new Error('unused'))
  assert.deepEqual(f,{version:1,step:'anonymous-booking-denial',category:PUBLIC_STEPS['anonymous-booking-denial'],viewport:'768x900',theme:'dark',errorClass:'ASSERTION'})
 })
+
+test('nested theme diagnostics distinguish opposite action from explicit target confirmation',async()=>{
+ const ui=themeControl(null,'light'),d=createPublicDiagnostic()
+ d.target(360,740,'light')
+ const actualWait=ui.wait
+ ui.wait=async target=>{if(target==='light')throw Error('Expected browser UI state was not reached');await actualWait(target)}
+ await assert.rejects(()=>d.step('theme',()=>setExplicitTheme('light',ui,d.step)))
+ assert.deepEqual(ui.clicks,['dark','light'])
+ assert.deepEqual(d.failure(new Error()),{version:1,step:'theme-target-confirm',category:'theme',viewport:'360x740',theme:'light',errorClass:'UI_TIMEOUT'})
+ assert.equal(PUBLIC_STEPS['home-viewport-overflow'],'layout')
+ assert.equal(PUBLIC_STEPS['locations-viewport-overflow'],'layout')
+})

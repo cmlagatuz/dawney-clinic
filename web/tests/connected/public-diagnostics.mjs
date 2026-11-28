@@ -4,8 +4,11 @@ import {AssertionError} from 'node:assert'
 
 export const PUBLIC_STEPS=Object.freeze({
  'browser-startup':'startup','network-enable':'startup','home-navigation':'route',
- 'viewport-apply':'layout','viewport-dimensions':'layout','viewport-overflow':'layout',
- 'theme':'theme','home-name':'content','home-hours':'content',
+ 'home-viewport-apply':'layout','home-viewport-dimensions':'layout','home-viewport-overflow':'layout',
+ 'locations-viewport-apply':'layout','locations-viewport-dimensions':'layout','locations-viewport-overflow':'layout',
+ 'theme':'theme','theme-read':'theme','theme-opposite-available':'theme',
+ 'theme-opposite-click':'theme','theme-opposite-confirm':'theme','theme-target-click':'theme','theme-target-confirm':'theme',
+ 'home-name':'content','home-hours':'content',
  'screenshot-name':'screenshot','screenshot-origin':'screenshot','screenshot-password':'screenshot',
  'screenshot-capture':'screenshot','screenshot-write':'screenshot',
  'mobile-menu-visibility':'keyboard','mobile-menu-open':'keyboard','mobile-menu-expanded':'keyboard',
@@ -35,8 +38,9 @@ export function controlledErrorClass(error){
  if(error instanceof AssertionError)return 'ASSERTION'
  if(error instanceof TypeError)return 'TYPE_ERROR'
  if(error instanceof Error){
-  if(Object.hasOwn(errors,error.message))return errors[error.message]
-  if(error.message.startsWith('Chromium failed after 2 bounded startup attempts:'))return 'CHROMIUM_STARTUP'
+  const message=typeof error.message==='string'?error.message:''
+  if(Object.hasOwn(errors,message))return errors[message]
+  if(message.startsWith('Chromium failed after 2 bounded startup attempts:'))return 'CHROMIUM_STARTUP'
   if(['EACCES','EPERM','ENOENT','ENOSPC','EIO','EEXIST'].includes(error.code))return 'IO_ERROR'
  }
  return 'OTHER'
@@ -66,15 +70,15 @@ export function createPublicDiagnostic(){
 // If the effective theme already matches the target, its button offers the
 // opposite action. Exercise both real toggles to establish an explicit target,
 // rather than injecting storage, setting attributes, or accepting implicit CSS.
-export async function setExplicitTheme(name,{read,hasToggle,click,wait}){
+export async function setExplicitTheme(name,{read,hasToggle,click,wait},step=(_name,fn)=>fn()){
  if(!themes.includes(name))throw Error('Unrecognized theme target')
- const current=await read()
+ const current=await step('theme-read',read)
  if(current===name)return
  const opposite=name==='light'?'dark':'light'
- if(current===null && await hasToggle(opposite)){
-  await click(opposite)
-  await wait(opposite)
+ if(current===null && await step('theme-opposite-available',()=>hasToggle(opposite))){
+  await step('theme-opposite-click',()=>click(opposite))
+  await step('theme-opposite-confirm',()=>wait(opposite))
  }
- await click(name)
- await wait(name)
+ await step('theme-target-click',()=>click(name))
+ await step('theme-target-confirm',()=>wait(name))
 }

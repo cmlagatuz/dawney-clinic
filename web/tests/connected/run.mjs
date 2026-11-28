@@ -70,7 +70,7 @@ function ui(b){
   await step('viewport-dimensions',()=>wait('innerWidth==='+w+'&&innerHeight==='+h))
   await step('viewport-overflow',async()=>assert.equal(await b.value('document.documentElement.scrollWidth<=innerWidth'),true))
  }
- const theme=async name=>{
+ const theme=async(name,step=directStep)=>{
   const attr='document.documentElement.getAttribute("data-theme")'
   const selector=target=>'button[aria-label="Switch to '+target+' theme"]'
   return setExplicitTheme(name,{
@@ -78,7 +78,7 @@ function ui(b){
    hasToggle:target=>b.value('!!document.querySelector('+q(selector(target))+')'),
    click:target=>clickSel(selector(target)),
    wait:target=>wait(attr+'==='+q(target))
-  })
+  },step)
  }
  const shot=async(name,step=directStep)=>{
   await step('screenshot-name',()=>assert.match(name,/^[a-z0-9-]+$/))
@@ -160,8 +160,8 @@ try{
   for(const [w,h] of [[360,740],[768,900],[1440,900]])for(const theme of ['light','dark']){
    d.target(w,h,theme)
    await step('home-navigation',()=>u.go('/'))
-   await u.viewport(w,h,step)
-   await step('theme',()=>u.theme(theme))
+   await u.viewport(w,h,(name,fn)=>step('home-'+name,fn))
+   await step('theme',()=>u.theme(theme,step))
    await step('home-name',()=>u.has('Dawney Animal Clinic'))
    await step('home-hours',()=>u.has('Monday to Saturday'))
    await u.shot('public-'+w+'-'+theme,step)
@@ -190,7 +190,7 @@ try{
    await step('locations-sunday',()=>u.has('Sunday hours have not been confirmed'))
    await step('locations-card-count',async()=>assert.equal(await u.b.value('document.querySelectorAll(".branch-directory .branch-card").length'),2))
    await step('locations-link-count',async()=>assert.equal(await u.b.value('Array.from(document.querySelectorAll(".branch-directory a")).filter(a=>a.href.includes("facebook.com")||a.href.includes("maps.app.goo.gl")).length'),4))
-   await u.viewport(w,h,step)
+   await u.viewport(w,h,(name,fn)=>step('locations-'+name,fn))
   }
   await step('about-navigation',()=>u.go('/about'))
   await step('contact-navigation',()=>u.go('/contact'))
