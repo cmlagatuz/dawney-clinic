@@ -1368,13 +1368,18 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
             launch_failed=True
             print("BROWSER_PROCESS_CONTROL_FAILED",flush=True)
         finally:
-            if checkpoint is not None:checkpoint.close()
+            if checkpoint is not None:
+                try:checkpoint.close()
+                except Exception:
+                    launch_failed=True;collector.pending_verified_user=None
+                    print("PENDING_CHECKPOINT_CLEANUP_FAILED",flush=True)
             if proc is not None and proc.poll() is None:
                 try:stop_process(proc)
                 except Exception:launch_failed=True
     quiescent=False
     try:quiescent=quiesce(b,baseline) and (proc is None or proc.poll() is not None)
     except Exception:pass
+    if not quiescent:collector.pending_verified_user=None
     print("BROWSER_NAMESPACE_QUIESCENT:",str(quiescent).lower(),flush=True)
     rc=proc.returncode if proc is not None else None
     print("BROWSER_EXIT:",rc,"timeout="+str(timed_out).lower(),flush=True)

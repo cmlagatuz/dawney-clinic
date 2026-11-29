@@ -1,10 +1,11 @@
 // Real preflight only; no application scenarios and no Auth state injection.
 import assert from 'node:assert/strict'
-import {readFile,access,constants} from 'node:fs/promises'
+import {readFile,access,constants,writeFile} from 'node:fs/promises'
 import {lookup} from 'node:dns/promises'
 import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
-import {resolve} from 'node:path'
+import {resolve,dirname} from 'node:path'
+import {setTimeout as sleep} from 'node:timers/promises'
 const [mode,root,packetFile,...args]=process.argv.slice(2)
 const guard=await import(pathToFileURL(resolve(root,'web/tests/connected/runtime-guard.mjs')))
 const p=JSON.parse(await readFile(packetFile,'utf8'))
@@ -95,11 +96,11 @@ if(mode==='otp'){
   console.log('PASS: exact CLOUD v2 packet and actual catalog/mail freshness')
 }else if(mode.startsWith('pending-')){
   step='actual-pending-checkpoint-qualification'
-  const {checkpoint}=await import(pathToFileURL(resolve(root,'web/tests/connected/pending-checkpoint.mjs')))
+  const {checkpoint,createApplicantCheckpoint}=await import(pathToFileURL(resolve(root,'web/tests/connected/pending-checkpoint.mjs')))
   const {createConnection}=await import('node:net')
   const socketPath=args[0]
   const variant=mode.slice('pending-'.length)
-  assert.ok(['positive','wrong-run','malformed','silent'].includes(variant))
+  assert.ok(['positive','wrong-run','malformed','silent','expired-session','deleted-session','wrong-actor','missing-evidence','contradictory-evidence','wrong-revision','wrong-state','inactive-grant'].includes(variant))
   if(variant==='malformed'||variant==='silent'){
     await new Promise((ok,fail)=>{
       const client=createConnection({path:socketPath,allowHalfOpen:true})
@@ -118,16 +119,29 @@ if(mode==='otp'){
       const nav=await b.send('Page.navigate',{url:origin+'/auth/v1/health'})
       assert.equal(nav.errorText,undefined)
       await b.until('location.origin==='+JSON.stringify(origin)+'&&document.readyState==="complete"')
-      const session=await b.value('(async()=>{const p='+JSON.stringify(p)+';const req=async(path,body,token)=>{const r=await fetch(path,{method:body===undefined?"GET":"POST",redirect:"error",headers:{apikey:p.publishableKey,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json()}};const auth=await req("/auth/v1/token?grant_type=password",p.account);if(auth.status!==200||auth.body.user.email!==p.account.email)throw Error("qualification Auth refused");const token=auth.body.access_token,uid=auth.body.user.id;const who=await req("/auth/v1/user",undefined,token);if(who.status!==200||who.body.id!==uid)throw Error("qualification identity refused");'+(variant==='positive'?'const request=await req("/rest/v1/rpc/request_staff_access",{p_branch:p.branchId,p_note:"Synthetic "+p.runId+" staff request"},token);if(request.status!==200||request.body.state!=="pending"||request.body.revision!==1||request.body.branchId!==p.branchId)throw Error("qualification request refused");':'')+'const own=await req("/rest/v1/rpc/get_my_staff_access",{},token);if(own.status!==200||own.body.state!=="pending"||own.body.role!==null||own.body.branches.length!==0)throw Error("qualification pending refused");for(const rpc of ["assert_staff_branch","list_staff_access_requests"]){const d=await req("/rest/v1/rpc/"+rpc,{p_branch:p.branchId},token);if(![401,403].includes(d.status)||d.body.code!=="42501")throw Error("qualification denial refused")}return {userId:uid,accessToken:token}})()')
+      const account=variant==='wrong-actor'?p.wrongAccount:p.account
+      const session=await b.value('(async()=>{const p='+JSON.stringify({...p,account})+';const req=async(path,body,token)=>{const r=await fetch(path,{method:body===undefined?"GET":"POST",redirect:"error",headers:{apikey:p.publishableKey,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json()}};const auth=await req("/auth/v1/token?grant_type=password",p.account);if(auth.status!==200||auth.body.user.email!==p.account.email)throw Error("qualification Auth refused");const token=auth.body.access_token,uid=auth.body.user.id;const who=await req("/auth/v1/user",undefined,token);if(who.status!==200||who.body.id!==uid)throw Error("qualification identity refused");'+(variant==='positive'?'const request=await req("/rest/v1/rpc/request_staff_access",{p_branch:p.branchId,p_note:"Synthetic "+p.runId+" staff request"},token);if(request.status!==200||request.body.state!=="pending"||request.body.revision!==1||request.body.branchId!==p.branchId)throw Error("qualification request refused");':'')+(['positive','wrong-run','expired-session','deleted-session','missing-evidence','contradictory-evidence'].includes(variant)?'const own=await req("/rest/v1/rpc/get_my_staff_access",{},token);if(own.status!==200||own.body.state!=="pending"||own.body.role!==null||own.body.branches.length!==0)throw Error("qualification pending refused");for(const rpc of ["assert_staff_branch","list_staff_access_requests"]){const d=await req("/rest/v1/rpc/"+rpc,{p_branch:p.branchId},token);if(![401,403].includes(d.status)||d.body.code!=="42501")throw Error("qualification denial refused")}':'')+'return {userId:uid,email:who.body.email,accessToken:token}})()')
+      const logout=()=>b.value('(async()=>{const r=await fetch("/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:'+JSON.stringify(p.publishableKey)+',Authorization:"Bearer "+'+JSON.stringify(session.accessToken)+'}});return r.status})()')
       try{
         if(variant==='positive'){
-          await checkpoint(p.runId,session,socketPath)
+          const gate=createApplicantCheckpoint(p.runId,p.account.email,(id,s)=>checkpoint(id,s,socketPath))
+          gate.bind('staff-request',session);await gate.observe('staff-request',session);gate.requireObserved()
           await assert.rejects(checkpoint(p.runId,session,socketPath),/pending checkpoint refused/)
-        }else await assert.rejects(checkpoint('wrong-'+p.runId,session,socketPath),/pending checkpoint refused/)
+        }else{
+          if(['expired-session','deleted-session'].includes(variant)){
+            const claims=JSON.parse(Buffer.from(session.accessToken.split('.')[1],'base64url').toString('utf8'))
+            assert.match(claims.session_id,/^[0-9a-f-]{36}$/)
+            await writeFile(resolve(dirname(socketPath),'ready'),claims.session_id,{mode:0o600,flag:'wx'})
+            if(variant==='deleted-session')assert.ok([200,204].includes(await logout()))
+            else{
+              const until=Date.now()+20000
+              for(;;){try{await access(resolve(dirname(socketPath),'proceed'));break}catch{assert.ok(Date.now()<until);await sleep(50)}}
+            }
+          }
+          await assert.rejects(checkpoint(variant==='wrong-run'?'wrong-'+p.runId:p.runId,session,socketPath),/pending checkpoint refused/)
+        }
       }finally{
-        // No token persistence; actual local session cleanup in Chromium.
-        const status=await b.value('(async()=>{const r=await fetch("/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:'+JSON.stringify(p.publishableKey)+',Authorization:"Bearer "+'+JSON.stringify(session.accessToken)+'}});return r.status})()')
-        assert.ok([200,204].includes(status))
+        if(!['deleted-session','expired-session'].includes(variant))assert.ok([200,204].includes(await logout()))
       }
     })
   }

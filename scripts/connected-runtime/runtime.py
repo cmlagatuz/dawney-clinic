@@ -20,7 +20,8 @@ import tempfile
 import urllib.request
 import time
 from zoneinfo import ZoneInfo
-from receipts import Collector, host_reader, credential_isolation, namespace_pids, quiesce, stop_process
+from receipts import Collector, execute, credential_isolation
+from sixth_admission import authorize, host_reader
 from pending_checkpoint import PendingCheckpoint
 from qualify_pending import qualify_pending
 
@@ -31,18 +32,18 @@ b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
 # C is the exact combined browser commit bound to future one-use approvals.
-C="5ae77432fafb1768cf3cb474e9ad549ea0ac5ed6"
+C="ccbbbd6745c2aad13877eb9add1dd6241b4e71d6"
 APPLICATION="4c74f802fd98be74f7ba49610ae8607359d0630e"
 HARNESS="72302fe01cef65f6137d90d7b9b1903c0fd97997"
 APPLICATION_WEB="729b827c5ce8048386482df3f34185712dc76946"
-COMBINED_WEB="86e3769d12ad36a541bf0bcaf9ed35c99d7e2a7e"
-COMBINED_TREE="8899cceb2bda3145e7ab4047d46ef4903bab477b"
+COMBINED_WEB="fbba274426129119dfaa1bc2dc542223a9ed55b0"
+COMBINED_TREE="6e88eb2606d104ad7e67355972c8625a63caf025"
 CANDIDATE_ROWS={
     ".github/workflows/cloud-booking-performance.yml":("100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"),
     ".github/workflows/cloud-connected-harness.yml":("100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"),
     ".github/workflows/cloud-downstream-lifecycle.yml":("100644","1cecbbbb73fca03a4df98578dca8f0908096839c"),
     ".github/workflows/cloud-staff-confirmation.yml":("100644","20ba9ce372895245972ca8bb3732a31a5b1863b7"),
-    ".github/workflows/rc2-sixth-browser.yml":("100644","044f53f6e45523d9641295597e3edb9c7bb509aa"),
+    ".github/workflows/rc2-sixth-browser.yml":("100644","e9ebfa05386ffc50c207f945052428cd18103a4f"),
     "web/src/booking-contract.d.mts":("100644","ecd160297195031c094976d586716978c935b36a"),
     "web/src/booking-contract.mjs":("100644","cfa848b29d9f8b52f8023cf8e53eb54334d9226f"),
     "web/src/pages/staff/StaffAccessPages.tsx":("100644","de6945409fa8d465bcee25ba2b3987214120f02a"),
@@ -56,15 +57,16 @@ CANDIDATE_ROWS={
     "web/tests/connected/downstream-actions.browser.mjs":("100644","40cc476c8ef78ac85b704743501746b6d0986434"),
     "web/tests/connected/downstream-actions.mjs":("100644","7fe58fc0626c98fb7aece868396be87254761925"),
     "web/tests/connected/downstream-actions.test.mjs":("100644","86c456ef8f321b7caca09ed3d222998f77510cfd"),
-    "web/tests/connected/pending-checkpoint.mjs":("100644","c6fc984d7539977544a9ed891ebcab9830369b96"),
-    "web/tests/connected/pending-checkpoint.test.mjs":("100644","567a51bd8c16bd71c7042108edcc9b2b8e208418"),
+    "web/tests/connected/pending-checkpoint.mjs":("100644","6180aa85e738971084b874f3224114211001aa00"),
+    "web/tests/connected/pending-checkpoint.test.mjs":("100644","b1e84103d4ebc0905b3ea8aa2199e6fd678a672f"),
     "web/tests/connected/public-diagnostics.mjs":("100644","3c53a119e1bd52125328685278ec2329459c3bad"),
-    "web/tests/connected/run.mjs":("100644","6cf238080de83f9cdb249147d72867d69e1dd32b"),
-    "web/tests/connected/runtime-guard.mjs":("100644","a88fd3b18789d3d46cc73540b9d99e3ba97c629b"),
+    "web/tests/connected/run.mjs":("100644","f437590e25681f0a6a7d52ebe3bb42695ad85ec5"),
+    "web/tests/connected/runtime-guard.mjs":("100644","91054ae8dc70a85329fc0a25a11db60ecddf92e4"),
     "web/tests/connected/runtime-guard.test.mjs":("100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"),
     "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
     "web/tests/fixtures/staff-confirmation-http.mjs":("100644","e84a0c20e06d0f2f1563949f5d68a52df35ca7b8"),
     "web/tests/staff-access-confirmation.browser.test.mjs":("100644","4fd7d0ff057e066823d755dffa71cb78210c05ef"),
+    "web/tests/staff-inventory-operator.browser.test.mjs":("100644","4e0344686cb943eb06a51e91272b316a48922ce3"),
 }
 H="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b"
 WEB="f5dc0a98bf82fc75db7a5bf144f23236523505b8"
@@ -649,20 +651,23 @@ def main():
     print("PASS: host API credential removed from inherited env; actual same-UID child cannot open parent environ",flush=True)
     require(git("rev-parse","HEAD")==event["pull_request"]["head"]["sha"],"wrong job checkout")
     head=git("rev-parse","HEAD");attempt=os.environ.get("GITHUB_RUN_ATTEMPT","");run_id=os.environ.get("GITHUB_RUN_ID","")
-    # New draft is structurally incapable of authorizing connected execution.
-    # Historical approval code/occurrences remain untouched in historical PR146.
-    require(event.get("action") in ("opened","synchronize","reopened")
-            and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-20261129"
-            and event["pull_request"]["base"]["sha"]=="cccdf77789ead44184020573257ab26a687853d2"
-            and event["pull_request"]["draft"] is True,"qualification-only PR identity")
-    print("CONNECTED_EXECUTION_GATE: PREFLIGHT_ONLY; EXECUTION_DISABLED",flush=True)
+    require(event.get("action") in ("opened","synchronize","reopened","labeled")
+            and event["number"]==159
+            and event["pull_request"]["id"]==5549764450
+            and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-final-20261129"
+            and event["pull_request"]["base"]["sha"]=="2ece2e05050a800ca19fafc979cabd6e354f1c1e"
+            and event["pull_request"]["base"]["ref"]=="ai/astra/rc2-sixth-runtime-20261129"
+            and event["pull_request"]["draft"] is True,"sixth PR identity")
+    grant=authorize(event,head,C,attempt,run_id,read=read)
+    print("CONNECTED_EXECUTION_GATE: "+("AUTHORIZED_EXACT_OCCURRENCE" if grant is not None else "PREFLIGHT_ONLY"),flush=True)
     git("merge-base","--is-ancestor",A,"HEAD")
     require(git("merge-base", "cccdf77789ead44184020573257ab26a687853d2", "HEAD")=="cccdf77789ead44184020573257ab26a687853d2","checkpoint parent identity")
     require(set(git("diff","--name-only","cccdf77789ead44184020573257ab26a687853d2","HEAD").splitlines())=={
         "scripts/connected-runtime/runtime.py","scripts/connected-runtime/probe.mjs",
         "scripts/connected-runtime/pending_checkpoint.py","scripts/connected-runtime/qualify_pending.py",
         "scripts/connected-runtime/receipts.py","scripts/connected-runtime/test_pending_checkpoint.py","scripts/connected-runtime/test_receipts.py",
-        ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md"},"unexpected qualification delta")
+        ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md",
+        "scripts/connected-runtime/sixth_admission.py","scripts/connected-runtime/test_sixth_admission.py"},"unexpected qualification delta")
     for path,tree in (("web",WEB),("supabase","8750a8be478c56acc5b6e9740946138f0b2f39f7"),("scripts/recovery","f105bb506be210707683eb5e4a988383b0ee49ad")):
         require(git("rev-parse","HEAD:"+path)==tree,"frozen tree mismatch "+path)
     require(git("hash-object","scripts/fullstack-synthetic/rehearse.py")=="65a414531e44e8f1cfb85dad418cfeb5fa0a3841","accepted recovery harness changed")
@@ -753,7 +758,14 @@ def main():
             b.stage("authoritative_receipt_baseline")
             collector=Collector(s,packet,b)
             collector.prepare()
-            print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
+            if grant is None:
+                print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
+            else:
+                def recheck():
+                    require(git("rev-parse","HEAD")==head,"runtime source changed")
+                    verify_candidate(cloud)
+                    authorize(event,head,C,attempt,run_id,previous=grant,read=read)
+                return execute(s,packet,b,collector,prefix,cloud,work,path,recheck)
         finally:
             for p in reversed(procs):
                 if p.poll() is None:p.terminate()
