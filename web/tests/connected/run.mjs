@@ -15,6 +15,7 @@ import {setExplicitTheme} from './public-diagnostics.mjs'
 import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './case-diagnostics.mjs'
 import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs'
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
+import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -723,10 +724,9 @@ try{
  }))
  await run('finance-unavailable',()=>browser(async u=>{
   mark('billing-context')
-  await signIn(u,'administrator');await u.go('/app/billing');await u.wait('!!document.querySelector("#billing-title")')
+  await signIn(u,'administrator');await u.go('/app/billing');await branch(u,'#billing-branch')
   mark('billing-write-denial')
-  await u.wait('!!document.querySelector(".billing-actions[aria-label] button")')
-  assert.equal(await u.b.value('Array.from(document.querySelectorAll(".billing-actions[aria-label] button")).every(e=>e.disabled)'),true)
+  await assertFinanceUnavailable(u,{branchId:p.branchId,branchLabel:p.branchLabel})
   mark('communications-context')
   await u.go('/app/communications');await u.has('Messaging unavailable')
   mark('communications-write-denial')
@@ -737,17 +737,15 @@ try{
  // Representative contrast pairs mirror accepted professional UI checks;
  // not a blanket WCAG audit. Test actual computed colors, actual key input,
  // focus trap/restore, and essential connected owner/staff routes.
- const contrast=async(u,selector,background)=>{
-  const ratio=await u.b.value('(()=>{const e=document.querySelector('+q(selector)+'),b=document.querySelector('+q(background)+');if(!e||!b)return null;const rgb=c=>{const a=c.match(/[\\d.]+/g)?.map(Number);if(!a||a.length<3||a.length===4&&a[3]!==1)return null;return a.slice(0,3).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4)};const f=rgb(getComputedStyle(e).color),v=rgb(getComputedStyle(b).backgroundColor);if(!f||!v)return null;const l=x=>.2126*x[0]+.7152*x[1]+.0722*x[2];return (Math.max(l(f),l(v))+.05)/(Math.min(l(f),l(v))+.05)})()')
-  assert.ok(Number.isFinite(ratio)&&ratio>=4.5,'representative text contrast must be >=4.5')
- }
  await run('accessibility-mobile',async()=>{
   await browser(async u=>{
    for(const theme of ['light','dark']){
     mark('home-contrast')
-    await u.go('/');await u.viewport(360,740);await u.theme(theme);await contrast(u,'.hero h1','.site')
+    await u.go('/');await u.viewport(360,740);await u.theme(theme)
+    await assertSettledPresentation(u,{theme,width:360,height:740,pairs:[['.hero h1','.site']]})
     mark('signin-contrast')
-    await u.go('/auth/signin');await contrast(u,'.auth-panel label','.auth-panel')
+    await u.go('/auth/signin');await u.theme(theme)
+    await assertSettledPresentation(u,{theme,width:360,height:740,pairs:[['.auth-panel label','.auth-panel']]})
     mark('signin-keyboard')
     await u.b.value('document.querySelector(".auth-panel input[type=email]").focus();true');await u.key('Tab')
     assert.equal(await u.b.value('document.activeElement===document.querySelector(".auth-panel input[type=password]")&&document.activeElement.matches(":focus-visible")'),true)
@@ -755,9 +753,11 @@ try{
    }
    mark('owner-overview-context')
    await signIn(u,'ownerNew');await u.go('/app/overview')
+   await waitForDownstreamReady(u,'overview')
    for(const [w,h] of [[360,740],[768,900],[1440,600]])for(const theme of ['light','dark']){
     mark('overview-contrast')
-    await u.viewport(w,h);await u.theme(theme);await contrast(u,'.stat-value','.stat')
+    await u.viewport(w,h);await u.theme(theme)
+    await assertSettledPresentation(u,{theme,width:w,height:h,pairs:[['.stat-value','.stat']]},'overview')
     await u.shot('owner-overview-'+w+'-'+theme)
    }
    mark('drawer-modal')
@@ -773,26 +773,36 @@ try{
    mark('drawer-route-focus')
    await u.key('Enter');await u.wait('document.querySelector(".app-content").inert')
    await u.b.value('document.querySelector(".sidebar a[href=\'/app/pets\']").focus();true');await u.key('Enter')
-   await u.wait('location.pathname==="/app/pets"&&!document.querySelector(".app-content").inert&&document.activeElement===document.querySelector("#main-content")');await u.has(pet)
+   await u.wait('location.pathname==="/app/pets"&&!document.querySelector(".app-content").inert&&document.activeElement===document.querySelector("#main-content")');await waitForDownstreamReady(u,'pet',{pet})
    mark('patient-keyboard-responsive')
-   await u.viewport(360,740);await u.shot('owner-patients-keyboard-mobile')
+   await u.viewport(360,740)
+   for(const theme of ['light','dark']){
+    await u.theme(theme);await assertSettledPresentation(u,{theme,width:360,height:740,pairs:[['.patient-card h2','.patient-card']]},'pet',{pet})
+   }
+   await u.shot('owner-patients-keyboard-mobile')
    // Real latency (no fabricated response): load a private patient reader
    // and require a loading state before its authoritative result.
    mark('attachment-reader-latency')
    await u.b.send('Network.emulateNetworkConditions',{offline:false,latency:1200,downloadThroughput:1000000,uploadThroughput:1000000})
    mark('attachment-loading-readback')
-   try{const card=await u.exactRow('.patient-card',pet);await u.clickExpr(card+'.querySelector("button")');await u.has('Checking this patient’s saved documents…','#patient-form-top');await u.wait('('+health+')?.innerText.includes('+q(docName)+')',30000)}
+   try{const card=await u.exactRow('.patient-card',pet);await u.clickExpr(card+'.querySelector("button")');await u.has('Checking this patient’s saved documents…','#patient-form-top');await waitForDownstreamReady(u,'pet-document',{pet,document:docName},30000)}
    catch(error){activeDiagnostic.failure(error);throw error}
    finally{await activeDiagnostic.step('network-restore',()=>u.b.send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1}))}
+   for(const theme of ['light','dark']){
+    await u.theme(theme);await assertSettledPresentation(u,{theme,width:360,height:740,pairs:[['.patient-card h2','.patient-card'],['#patient-form-top h2','.form-card']]},'pet-document',{pet,document:docName})
+   }
   })
   await browser(async u=>{
    mark('clinical-mobile-context')
    await u.viewport(360,740);await signIn(u,'veterinarian');await clinical(u,'veterinarian')
    mark('clinical-mobile-readback')
-   await u.wait('document.querySelector(".clinical-encounter-editor textarea")?.value==='+q(draft))
+   const context={branchId:p.branchId,branchLabel:p.branchLabel,day:p.checkedInDay,petRef:shortRef(p.checkedInPetId),visitRef:shortRef(p.checkedInVisitId),draft}
+   await waitForDownstreamReady(u,'clinical',context)
    mark('clinical-responsive')
    for(const [w,h] of [[360,740],[768,900],[1440,900]])for(const theme of ['light','dark']){
-    await u.viewport(w,h);await u.theme(theme);await u.shot('clinical-persisted-'+w+'-'+theme)
+    await u.viewport(w,h);await u.theme(theme)
+    await assertSettledPresentation(u,{theme,width:w,height:h,pairs:[['.clinical-chart-head h2','.clinical-chart']]},'clinical',context)
+    await u.shot('clinical-persisted-'+w+'-'+theme)
    }
   })
  })
