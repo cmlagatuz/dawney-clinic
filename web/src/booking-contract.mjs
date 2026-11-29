@@ -62,14 +62,35 @@ export function signinForBooking(mode='signin'){
 export function safeBookingReturnPath(untrusted){
  return untrusted===BOOKING_RETURN_PATH?BOOKING_RETURN_PATH:'/app/profile'
 }
-function formatParts(date,zone){
- const parts=new Intl.DateTimeFormat('en-US',{
-  timeZone:zone,hourCycle:'h23',year:'numeric',month:'2-digit',
-  day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'
- }).formatToParts(date)
- return Object.fromEntries(parts.filter(x=>x.type!=='literal').map(x=>[x.type,x.value]))
+// One formatter and a bounded exact-instant memo per conversion scope.
+// Adjacent wall-time candidates revisit many identical UTC instants. Reuse
+// their exact formatToParts result; do not infer an offset, skip any probe,
+// or assume a zone has no transitions. No process-wide or cross-zone cache.
+const MAX_FORMATTED_INSTANTS=2048
+export function createClinicTimeConverter(timezone){
+ let formatter
+ const memo=new Map()
+ function readParts(date){
+  const ms=date.getTime()
+  if(memo.has(ms))return memo.get(ms)
+  formatter??=new Intl.DateTimeFormat('en-US',{
+   timeZone:timezone,hourCycle:'h23',year:'numeric',month:'2-digit',
+   day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'
+  })
+  const parts=Object.fromEntries(formatter.formatToParts(date).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]))
+  if(memo.size>=MAX_FORMATTED_INSTANTS)memo.clear()
+  memo.set(ms,parts)
+  return parts
+ }
+ return {
+  toUtc:(date,time)=>clinicSlotToUtcWithParts(date,time,timezone,readParts),
+  fromUtc:utcIso=>utcToClinicSlotWithParts(utcIso,timezone,readParts)
+ }
 }
 export function clinicSlotToUtc(date,time,timezone){
+ return createClinicTimeConverter(timezone).toUtc(date,time)
+}
+function clinicSlotToUtcWithParts(date,time,timezone,readParts){
  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
     typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Valid clinic-local date and time required')
  if(typeof timezone!=='string'||!timezone.trim())throw Error('Approved IANA timezone required')
@@ -80,7 +101,7 @@ export function clinicSlotToUtc(date,time,timezone){
  if(!Number.isFinite(base)||new Date(base).toISOString().slice(0,10)!==date)throw Error('Invalid date')
  for(let offset=-14*60;offset<=14*60;offset+=15){
   const instant=new Date(base-offset*60000)
-  const p=formatParts(instant,timezone)
+  const p=readParts(instant)
   if(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second===target)
    match.add(instant.toISOString())
  }
@@ -88,7 +109,10 @@ export function clinicSlotToUtc(date,time,timezone){
  return [...match][0]
 }
 export function utcToClinicSlot(utcIso,timezone){
+ return createClinicTimeConverter(timezone).fromUtc(utcIso)
+}
+function utcToClinicSlotWithParts(utcIso,timezone,readParts){
  if(!validUtcInstant(utcIso))throw Error('Explicit UTC instant required')
- const p=formatParts(new Date(utcIso),timezone)
+ const p=readParts(new Date(utcIso))
  return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute,timezone}
 }
