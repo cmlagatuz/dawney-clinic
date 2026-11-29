@@ -43,6 +43,17 @@ async function select(b,origin,query){
  assert.equal(await b.value('(()=>{document.querySelector(".ops-visit button[aria-label]").click();return true})()'),true)
  await wait(b,'!!document.querySelector("#lifecycle-title")')
 }
+// The board is rendered only after branch verification and a successful queue
+// read. Its copy describes the release capability, not an appointment grant.
+const flowCopy='document.querySelector(\'section[aria-labelledby="ops-flow-h"] > .ops-help\')?.textContent'
+async function assertCapabilityCopy(b,enabled){
+ const expected=enabled
+  ?'Appointment lifecycle controls are enabled. Review an appointment to check available actions. The server checks permissions and validates each change. Completing a visit changes appointment status only; it does not finalize clinical records.'
+  :'Status changes are not enabled in this release. Review appointments without changing their status.'
+ await wait(b,'('+flowCopy+')==='+q(expected+' Lanes show persisted appointment statuses only.'))
+ assert.equal(await b.value('('+flowCopy+')?.includes("need an audited transition contract")'),false)
+ assert.equal(await b.value('document.documentElement.scrollWidth<=innerWidth'),true)
+}
 const db=b=>b.value('window.__staffLifecycle.get()')
 const status=(b,s)=>wait(b,'document.querySelector(".lifecycle-status")?.textContent.includes('+q(s)+')')
 // A detail ACK can render before onRefresh has cleared the old queue. Wait
@@ -62,6 +73,8 @@ test('flag OFF: 360/768/1440 light+dark, keyboard, NO RPC or sensitive fallback'
   for(const theme of ['light','dark']){
    await select(b,url,'case=receptionist&theme='+theme+'&reset=1')
    await wait(b,'document.querySelector(".appointment-lifecycle")?.textContent.includes("Protected writes OFF")')
+   await assertCapabilityCopy(b,false)
+   console.log('OPS_CAPABILITY_COPY_OFF',width,theme)
    assert.equal(await b.value('document.documentElement.scrollWidth>innerWidth'),false,'overflow '+width+'/'+theme)
    assert.equal(await b.value('document.documentElement.getAttribute("data-theme")'),theme)
    assert.equal((await db(b)).calls.length,0)
@@ -73,6 +86,25 @@ test('flag OFF: 360/768/1440 light+dark, keyboard, NO RPC or sensitive fallback'
  }
 }))
 test('actual staff route: requested -> confirmed -> checked in -> encounter-linked completed',{timeout:150000},async()=>browserCase(true,async(b,url)=>{
+ // Copy and enabled controls must agree on the actual verified route, but
+ // inspecting either must not dispatch a transition or grant completion.
+ for(const width of [360,768,1440]){
+  await b.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
+  for(const theme of ['light','dark']){
+   await select(b,url,'case=receptionist&theme='+theme+'&reset=1')
+   await status(b,'Requested')
+   await assertCapabilityCopy(b,true)
+   assert.equal(await b.value('[...document.querySelectorAll(".appointment-lifecycle button")].some(e=>e.textContent.trim()==="Confirm request"&&!e.disabled)'),true)
+   assert.equal(await b.value('[...document.querySelectorAll(".appointment-lifecycle button")].some(e=>e.textContent.trim()==="Complete visit"&&!e.disabled)'),false)
+   assert.equal(await b.value('document.documentElement.getAttribute("data-theme")'),theme)
+   assert.equal((await db(b)).calls.length,0)
+   assert.equal(await b.value('window.__cloudIntegrated.directWrites.length'),0)
+   await b.value('document.querySelector(".ops-visit button").focus();true')
+   assert.equal(await b.value('document.activeElement?.getAttribute("aria-label")?.startsWith("Review appointment")'),true)
+   console.log('OPS_CAPABILITY_COPY_ON',width,theme)
+  }
+ }
+ await b.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false})
  await select(b,url,'case=encounter&reset=1')
  await status(b,'Requested')
  await tap(b,'Confirm request')
@@ -215,7 +247,16 @@ test('missing revision, foreign response, incomplete encounter, branch and accou
  await b.goto(url+'/app/ops?actor=owner')
  await wait(b,'!!document.querySelector(".ops-failure")')
  assert.equal(await b.value('!!document.querySelector(".appointment-lifecycle")'),false)
+ assert.equal(await b.value('!!document.querySelector("#ops-flow-h")'),false)
  await b.goto(url+'/app/ops?actor=staff&case=accountant&reset=1')
  await wait(b,'!!document.querySelector(".ops-failure")')
  assert.equal(await b.value('!!document.querySelector(".appointment-lifecycle")'),false)
+ assert.equal(await b.value('!!document.querySelector("#ops-flow-h")'),false)
+ await b.goto(url+'/app/ops?actor=staff&case=revoked&reset=1')
+ await wait(b,'!!document.querySelector(".ops-failure")')
+ assert.equal(await b.value('!!document.querySelector("#ops-flow-h")'),false)
+ assert.equal(await b.value('!!document.querySelector(".appointment-lifecycle")'),false)
+ assert.equal((await db(b)).calls.length,0)
+ assert.equal(await b.value('window.__cloudIntegrated.directWrites.length'),0)
+ console.log('OPS_CAPABILITY_COPY_DENIED: owner, accountant and revoked staff have no board or lifecycle controls')
 }))
