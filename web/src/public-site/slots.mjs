@@ -1,4 +1,4 @@
-import { clinicSlotToUtc, utcToClinicSlot } from '../booking-contract.mjs'
+import { createClinicTimeConverter } from '../booking-contract.mjs'
 
 // Bookable-slot generation strictly from an OWNER-APPROVED policy (readApprovedPublicSchedule()).
 // No default hours: a null/incomplete policy yields no slots. The server (RPC + RLS + exclusion constraint)
@@ -38,10 +38,11 @@ export function generateSlots(policy, durationMinutes, nowMs = Date.now()) {
       (policy.holidays != null && !Array.isArray(policy.holidays))) return []
   const timezone = policy.timezone
   try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }) } catch { return [] }
-  const today = utcToClinicSlot(utcIso(nowMs), timezone).date
+  const clock = createClinicTimeConverter(timezone)
+  const today = clock.fromUtc(utcIso(nowMs)).date
   const earliest = nowMs + policy.lead_minutes * MINUTE_MS
   const latest = nowMs + policy.max_advance_days * DAY_MS
-  const lastDate = utcToClinicSlot(utcIso(latest), timezone).date
+  const lastDate = clock.fromUtc(utcIso(latest)).date
   const holidays = new Set((policy.holidays ?? []).map(String))
   const days = []
   // A DST-forward transition may make the exact 24-hour horizon land two
@@ -62,13 +63,13 @@ export function generateSlots(policy, durationMinutes, nowMs = Date.now()) {
       for (let m = first; m < close; m += policy.slot_step_minutes) {
         let startsAtUtc, startMs, localEnd
         try {
-          startsAtUtc = clinicSlotToUtc(date, hhmm(m), timezone)
+          startsAtUtc = clock.toUtc(date, hhmm(m))
           startMs = Date.parse(startsAtUtc)
           if (startMs < earliest || startMs > latest) continue
           // The server validates ends_at = starts_at + full duration, then
           // compares the ACTUAL timezone-converted end to the opening interval
           // and rejects any clinic-local midnight crossing (including DST).
-          localEnd = utcToClinicSlot(utcIso(startMs + durationMinutes * MINUTE_MS), timezone)
+          localEnd = clock.fromUtc(utcIso(startMs + durationMinutes * MINUTE_MS))
         } catch { continue } // nonexistent/ambiguous wall time or invalid date: fail closed
         const endMinute = toMin(localEnd.time)
         if (localEnd.date !== date || endMinute < open || endMinute > close || seen.has(startsAtUtc)) continue
