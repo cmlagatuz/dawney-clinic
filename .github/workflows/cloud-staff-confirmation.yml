@@ -1,0 +1,33 @@
+name: CLOUD staff confirmation targeted Chromium (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'web/src/pages/staff/StaffAccessPages.tsx'
+      - 'web/tests/staff-access-confirmation.browser.test.mjs'
+      - 'web/tests/fixtures/staff-confirmation-http.mjs'
+      - '.github/workflows/cloud-staff-confirmation.yml'
+permissions:
+  contents: read
+jobs:
+  staff-confirmation:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/cloud/rc2-staff-confirmation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Actual staff-access React route with synthetic fixtures only
+        run: node --test tests/staff-access-confirmation.browser.test.mjs
+      - name: Strict TypeScript and Vite production build
+        run: npm run build
