@@ -29,3 +29,24 @@ export async function checkpoint(runId,session,path=process.env.DAWNEY_PENDING_C
   })
  }catch{throw Error('pending checkpoint refused')}
 }
+
+// Browser-side sequencing guard only; host independently validates Auth/SQL.
+export function createApplicantCheckpoint(runId,email,send=checkpoint){
+ let identity,attempted=false,observed=false
+ const refuse=()=>{throw Error('pending applicant checkpoint refused')}
+ return Object.freeze({
+  bind(caseId,actor){
+   if(caseId!=='staff-request'||identity||attempted||actor?.email!==email||!UUID.test(actor?.userId??''))refuse()
+   identity=actor.userId
+  },
+  async observe(caseId,actor){
+   if(attempted)refuse()
+   attempted=true
+   if(caseId!=='staff-request'||!identity||actor?.email!==email||actor?.userId!==identity)refuse()
+   // The transport resolves only after exact OK newline; no return value is evidence.
+   await send(runId,{userId:identity,accessToken:actor.accessToken})
+   observed=true
+  },
+  requireObserved(){if(!observed)refuse()}
+ })
+}
