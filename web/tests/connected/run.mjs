@@ -13,7 +13,7 @@ import {BACKEND,RC2,WEB,flags,validatePacket,verifyLocalBackend,verifySource,out
 import {withChromium} from '../../../scripts/browser/cdp.mjs'
 import {setExplicitTheme} from './public-diagnostics.mjs'
 import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './case-diagnostics.mjs'
-import {checkpoint,checkpointPath} from './pending-checkpoint.mjs'
+import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs'
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
@@ -42,6 +42,7 @@ let previewServer,failed=false,blocked=false,origin,fileDir
 const marker='Synthetic '+p.runId
 const pet=marker+' patient',concern=marker+' appointment',draft=marker+' encounter'
 const sku=('UAT-'+p.runId).toUpperCase(),medicine=marker+' supply',lot='LOT-'+p.runId
+const pendingGate=createApplicantCheckpoint(p.runId,p.accounts.applicant.email)
 let applicantPrefix,bookDay,bookingStart,attachment,applicantVerifiedByLink=false
 // Only DOM interactions. Never write authentication state or fixture data into browser storage.
 function ui(b,d){
@@ -412,9 +413,6 @@ try{
   assert.equal(await u.b.value('!document.body.innerText.includes('+q(concern)+')'),true)
   mark('owner-staff-denial')
   await u.go('/app/staff-management');await u.has('Administrator approval required')
-  // A genuine browser readback and denial must precede the one-shot host observation.
-  // Do not log the bearer or include it in diagnostics or result.json.
-  await checkpoint(p.runId,await u.b.value('(()=>{const s=JSON.parse(localStorage.getItem("dawney.auth.v1"));return {userId:s.user.id,accessToken:s.access_token}})()'))
  }))
  if(p.authLinks){
   await run('email-callback',()=>browser(async u=>{
@@ -437,9 +435,10 @@ try{
  }else results.push({id:'email-callback',status:'BLOCKED',reason:'optional actual PKCE signup link runtime not approved; applicant OTP case retained'})
  await run('staff-request',()=>browser(async u=>{
   if(applicantVerifiedByLink)await signIn(u,'applicant');else await signup(u,'applicant')
-  // The exact full identity and current bearer are read only at the private host checkpoint.
   mark('applicant-identity')
-  applicantPrefix=await u.b.value('JSON.parse(localStorage.getItem("dawney.auth.v1")).user.id.slice(0,8)')
+  const applicantIdentity=await u.b.value('(()=>{const s=JSON.parse(localStorage.getItem("dawney.auth.v1"));return {userId:s.user.id,email:s.user.email}})()')
+  pendingGate.bind(activeCase,applicantIdentity)
+  applicantPrefix=applicantIdentity.userId.slice(0,8)
   assert.match(applicantPrefix,/^[0-9a-f]{8}$/)
   mark('staff-request-form')
   await u.go('/app/staff-access');await u.fill('Requested clinic branch',p.branchId);await u.fill('Interested staff role','receptionist')
@@ -451,8 +450,10 @@ try{
   await u.go('/app/staff-access');await u.has('Pending Approval')
   mark('pending-admin-denial')
   await u.go('/app/staff-management');await u.has('Administrator approval required')
+  await pendingGate.observe(activeCase,await u.b.value('(()=>{const s=JSON.parse(localStorage.getItem("dawney.auth.v1"));return {userId:s.user.id,email:s.user.email,accessToken:s.access_token}})()'))
  }))
  await run('admin-review',()=>browser(async u=>{
+  pendingGate.requireObserved()
   mark('admin-roster-branch')
   await u.viewport(768,900);await signIn(u,'administrator');await u.go('/app/staff-management');await u.fill('Manage requests in branch',p.branchId)
   mark('pending-roster-row')

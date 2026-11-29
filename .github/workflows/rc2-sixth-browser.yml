@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-sixth-combined-20261129'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ai/astra/rc2-sixth-combined-20261129' || github.head_ref == 'ai/astra/rc2-sixth-combined-final-20261129')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
