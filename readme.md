@@ -1,5 +1,16 @@
 # Dawney Veterinary Clinic
 
+## PM checkpoint — 29 November 2026, 15:17 Asia/Riyadh
+
+- Fifth isolated connected execution [46230078874](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46230078874/job/141243709762): 6/24 eligible passes, 1 failure, 17 not run and four blocked; booking and private attachment scoped closures retained; actual staff confirmation not accepted.
+- PR150 staff correction and PR152 lifecycle/timing harness independently accepted within source/fixture scope.
+- PR149 corrected optional acceptance oracle: 25/25 offline tests and independent SOL closure; all four optional connected cases blocked.
+- PR157 applicant-only checkpoint placement and PR158 administrator roster regression independently functionally accepted. PR159 genuine isolated preflight qualification 64/64, with distinct admission mechanism pending final independent security acceptance.
+- PR160 provisional mandatory release: 9 successful workflows, 2 failures and 5 inapplicable skips; old administrator test still present, strict historical operator refusal retained.
+- [PM directive](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7255724090): exact PR158 test-only import authorized, final repin and fresh qualification required; sixth execution HOLD, clinical production NO-GO. Hosted UAT 0/34; managed recovery, physical parity and owner authorization outstanding.
+
+---
+
 ## PM checkpoint — 29 November 2026, fifth isolated execution
 
 - [SOL final Phase B](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251330976): combined provenance, runtime security, mandatory nonproduction release gates and scoped evidence confidentiality PASS; exact runtime `91a8231e463bd89c6870867d420a67bad05b919e`, combined `b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7`, release PR148 `c603861f298828049d7a2b2150fd4e81fd9bb453`.
