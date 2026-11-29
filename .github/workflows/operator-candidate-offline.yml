@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-operator-verifier-draft-20261129'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-operator-pr162-offline-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
