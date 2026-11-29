@@ -114,13 +114,16 @@ def qualify_pending(s,p,b,cloud,work,prefix,isolated_node,host_mail_check):
         b.require(c.rows("select count(*) as count from public.staff_access_requests where user_id="+u)==[{"count":1}],"qualification request multiplicity")
         # Real filesystem replacement refusal and actual namespace false-baseline control.
         directory=work/"q-cleanup";directory.mkdir(mode=0o700)
-        gate=PendingCheckpoint(directory,c);gate.path.unlink();gate.path.write_text("synthetic replacement")
+        gate=PendingCheckpoint(directory,c);original=directory/"original.sock"
+        gate.path.rename(original);gate.path.write_text("synthetic replacement")
         try:
             try:gate.close()
             except RuntimeError:pass
             else:raise RuntimeError("replacement socket cleanup accepted")
             b.require(gate.verified_user is None and gate.path.is_file(),"cleanup failure promoted")
-        finally:gate.path.unlink(missing_ok=True)
+        finally:
+            gate.path.unlink(missing_ok=True)
+            original.unlink(missing_ok=True)
         try:quiesce(b,baseline|{2147483647})
         except RuntimeError:pass
         else:raise RuntimeError("false namespace baseline accepted")
