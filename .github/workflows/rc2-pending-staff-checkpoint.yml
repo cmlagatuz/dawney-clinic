@@ -1,0 +1,25 @@
+name: RC2 pending staff checkpoint offline
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'scripts/connected-runtime/pending_checkpoint.py'
+      - 'scripts/connected-runtime/test_pending_checkpoint.py'
+      - 'scripts/connected-runtime/receipts.py'
+      - '.github/workflows/rc2-pending-staff-checkpoint.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-pending-staff-checkpoint-20261129'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/connected-runtime/pending_checkpoint.py scripts/connected-runtime/receipts.py
+          python3 -m unittest discover -s scripts/connected-runtime -p 'test_*.py' -v
