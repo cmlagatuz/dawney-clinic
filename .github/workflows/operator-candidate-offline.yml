@@ -1,0 +1,28 @@
+name: ASTRA operator candidate offline verifier (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/operator/rc2_candidate_preflight.py'
+      - 'scripts/operator/rc2_candidate_preflight_test.py'
+      - '.github/workflows/operator-candidate-offline.yml'
+      - 'docs/OPERATOR_CANDIDATE_DRAFT.md'
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-operator-verifier-draft-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact draft and synthetic local-only regressions
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
+          python3 -B scripts/operator/rc2_candidate_preflight_test.py
