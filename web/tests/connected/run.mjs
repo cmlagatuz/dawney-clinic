@@ -681,6 +681,8 @@ try{
   const sameContext='location.pathname==="/app/ops"&&document.querySelector(\'[aria-label="Branch selection"]\')?.dataset.selectedBranch==='+q(p.branchId)+'&&document.querySelector(".ops-toolbar input[type=date]")?.value==='+q(bookDay)+'&&document.querySelector("#main-content")?.innerText.includes("Signed in as Receptionist")'
   assert.equal(await u.b.value(sameContext),true)
   assert.equal(await u.b.value(original+'.innerText.toLowerCase().includes("confirmed")'),true)
+  const transitions=await u.requests('/rest/v1/rpc/transition_staff_appointment')
+  const bookings=await u.requests('/rest/v1/rpc/request_service_appointment')
   // Browser transport disconnect, no response interception and no writes.
   // This is a real client network failure; it does NOT prove post-commit loss.
   mark('network-disconnect')
@@ -698,9 +700,13 @@ try{
   mark('network-retry')
   await u.clickSel('.ops-failure button')
   mark('network-queue-recovery')
-  await u.wait(sameContext)
-  const restored=await u.exactRow('.ops-visit',concern)
-  assert.equal(await u.b.value(sameContext+'&&!document.querySelector(".ops-failure")&&'+restored+'.innerText.toLowerCase().includes("confirmed")'),true)
+  // One existing 20s UI wait covers the complete recovery predicate.
+  const rows='Array.from(document.querySelectorAll(".ops-visit")).filter(e=>e.getClientRects().length&&e.innerText.includes('+q(concern)+'))'
+  const recovered=sameContext+'&&!document.querySelector(".ops-failure")&&'+rows+'.length===1&&'+rows+'[0].innerText.toLowerCase().includes("confirmed")'
+  await u.wait(recovered)
+  assert.equal(await u.b.value(recovered),true)
+  assert.equal(await u.requests('/rest/v1/rpc/transition_staff_appointment'),transitions)
+  assert.equal(await u.requests('/rest/v1/rpc/request_service_appointment'),bookings)
  }))
  await run('owner-cancel',()=>browser(async u=>{
   mark('cancel-owner-history')
