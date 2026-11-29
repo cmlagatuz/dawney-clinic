@@ -31,18 +31,18 @@ b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
 # C is the exact combined browser commit bound to future one-use approvals.
-C="5ae77432fafb1768cf3cb474e9ad549ea0ac5ed6"
+C="a60f09326a87d8162175b27ea8a0ded1c91eda65"
 APPLICATION="4c74f802fd98be74f7ba49610ae8607359d0630e"
 HARNESS="72302fe01cef65f6137d90d7b9b1903c0fd97997"
 APPLICATION_WEB="729b827c5ce8048386482df3f34185712dc76946"
-COMBINED_WEB="86e3769d12ad36a541bf0bcaf9ed35c99d7e2a7e"
-COMBINED_TREE="8899cceb2bda3145e7ab4047d46ef4903bab477b"
+COMBINED_WEB="339acec057ae1b1b59078e017d490823f3c8aefe"
+COMBINED_TREE="a60f09326a87d8162175b27ea8a0ded1c91eda65"
 CANDIDATE_ROWS={
     ".github/workflows/cloud-booking-performance.yml":("100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"),
     ".github/workflows/cloud-connected-harness.yml":("100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"),
     ".github/workflows/cloud-downstream-lifecycle.yml":("100644","1cecbbbb73fca03a4df98578dca8f0908096839c"),
     ".github/workflows/cloud-staff-confirmation.yml":("100644","20ba9ce372895245972ca8bb3732a31a5b1863b7"),
-    ".github/workflows/rc2-sixth-browser.yml":("100644","044f53f6e45523d9641295597e3edb9c7bb509aa"),
+    ".github/workflows/rc2-sixth-browser.yml":("100644","e9ebfa05386ffc50c207f945052428cd18103a4f"),
     "web/src/booking-contract.d.mts":("100644","ecd160297195031c094976d586716978c935b36a"),
     "web/src/booking-contract.mjs":("100644","cfa848b29d9f8b52f8023cf8e53eb54334d9226f"),
     "web/src/pages/staff/StaffAccessPages.tsx":("100644","de6945409fa8d465bcee25ba2b3987214120f02a"),
@@ -56,11 +56,11 @@ CANDIDATE_ROWS={
     "web/tests/connected/downstream-actions.browser.mjs":("100644","40cc476c8ef78ac85b704743501746b6d0986434"),
     "web/tests/connected/downstream-actions.mjs":("100644","7fe58fc0626c98fb7aece868396be87254761925"),
     "web/tests/connected/downstream-actions.test.mjs":("100644","86c456ef8f321b7caca09ed3d222998f77510cfd"),
-    "web/tests/connected/pending-checkpoint.mjs":("100644","c6fc984d7539977544a9ed891ebcab9830369b96"),
-    "web/tests/connected/pending-checkpoint.test.mjs":("100644","567a51bd8c16bd71c7042108edcc9b2b8e208418"),
+    "web/tests/connected/pending-checkpoint.mjs":("100644","6180aa85e738971084b874f3224114211001aa00"),
+    "web/tests/connected/pending-checkpoint.test.mjs":("100644","b1e84103d4ebc0905b3ea8aa2199e6fd678a672f"),
     "web/tests/connected/public-diagnostics.mjs":("100644","3c53a119e1bd52125328685278ec2329459c3bad"),
-    "web/tests/connected/run.mjs":("100644","6cf238080de83f9cdb249147d72867d69e1dd32b"),
-    "web/tests/connected/runtime-guard.mjs":("100644","a88fd3b18789d3d46cc73540b9d99e3ba97c629b"),
+    "web/tests/connected/run.mjs":("100644","f437590e25681f0a6a7d52ebe3bb42695ad85ec5"),
+    "web/tests/connected/runtime-guard.mjs":("100644","9faea61ffb8176150119df78c3ada99eaae3f83a"),
     "web/tests/connected/runtime-guard.test.mjs":("100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"),
     "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
     "web/tests/fixtures/staff-confirmation-http.mjs":("100644","e84a0c20e06d0f2f1563949f5d68a52df35ca7b8"),
@@ -652,8 +652,8 @@ def main():
     # New draft is structurally incapable of authorizing connected execution.
     # Historical approval code/occurrences remain untouched in historical PR146.
     require(event.get("action") in ("opened","synchronize","reopened")
-            and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-20261129"
-            and event["pull_request"]["base"]["sha"]=="cccdf77789ead44184020573257ab26a687853d2"
+            and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-final-20261129"
+            and event["pull_request"]["base"]["sha"]=="2ece2e05050a800ca19fafc979cabd6e354f1c1e"
             and event["pull_request"]["draft"] is True,"qualification-only PR identity")
     print("CONNECTED_EXECUTION_GATE: PREFLIGHT_ONLY; EXECUTION_DISABLED",flush=True)
     git("merge-base","--is-ancestor",A,"HEAD")
