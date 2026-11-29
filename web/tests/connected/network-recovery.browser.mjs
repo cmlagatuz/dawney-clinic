@@ -27,8 +27,8 @@ function recoveryFixture(){
  localStorage.setItem('cloud.integrated.syntheticBooking',JSON.stringify(record))
  const initial=JSON.parse(localStorage.getItem('dawney.auth.v1'))
  const multi=new URL(location.href).searchParams.get('case')==='multi'
- let active=A
- const f=window.__networkRecovery={fault:'none',nativeFailures:0,authFailures:0,membershipFailures:0,authReads:0,membershipReads:0,branchChecks:0,queueReads:0,unexpected:0,writes:0,
+ let active=A,held=null
+ const f=window.__networkRecovery={holdNextAuth(){let release;const promise=new Promise(r=>{release=r});held={promise,release,started:false}},releaseAuth(){held?.release()},authHeld:false,fault:'none',nativeFailures:0,authFailures:0,membershipFailures:0,authReads:0,membershipReads:0,branchChecks:0,queueReads:0,unexpected:0,writes:0,
   switchToken(){
    const p=initial.access_token.split('.')
    const encode=x=>btoa(JSON.stringify(x)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')
@@ -42,7 +42,10 @@ function recoveryFixture(){
   if(u.origin!==remote)return base(input,init)
   const path=u.pathname,id=actor(req),isAuth=path==='/auth/v1/user',isMembership=path==='/rest/v1/staff_memberships'
   if(req.method!=='GET'&&!(req.method==='POST'&&readRpc.has(path.split('/').at(-1)))){f.writes++;return reply({code:'42501',message:'Denied'},403)}
-  if(isAuth)f.authReads++
+  if(isAuth){
+   f.authReads++
+   if(held&&!held.started){held.started=true;f.authHeld=true;await held.promise;f.authHeld=false}
+  }
   if(isMembership)f.membershipReads++
   if(f.fault==='offline'||f.fault==='queue-offline'&&path==='/rest/v1/appointments'){
    try{const res=await native(location.origin+'/__cloud-network-probe',{cache:'no-store'});if(!res.ok)throw Error('Probe failed')}
@@ -59,7 +62,7 @@ function recoveryFixture(){
   if(path==='/rest/v1/staff_branch_memberships')return reply(id===A&&active===A&&f.fault!=='revoked'?(multi?[branch,other]:[branch]).map(branch_id=>({user_id:A,branch_id,role:'receptionist',is_active:true})):[])
   if(path==='/rest/v1/rpc/assert_staff_branch'||path==='/rest/v1/rpc/get_branch_dashboard_counts'){
    const body=await req.json()
-   if(id!==A||active!==A||f.fault==='revoked'||![branch,...(multi?[other]:[])].includes(body.p_branch))return reply({code:'42501',message:'Branch access not authorized'},403)
+   if(id!==A||active!==A||f.fault==='revoked'||f.fault==='branch-denial'&&body.p_branch===branch||![branch,...(multi?[other]:[])].includes(body.p_branch))return reply({code:'42501',message:'Branch access not authorized'},403)
    if(path.endsWith('assert_staff_branch')){f.branchChecks++;return reply(body.p_branch)}
    return reply([{patients:body.p_branch===branch?1:0,requested_appointments:0,confirmed_appointments:body.p_branch===branch?1:0}])
   }
@@ -94,7 +97,7 @@ const refresh=b=>click(b,'button[aria-label="Refresh authorized branch appointme
 const retry=b=>click(b,'.ops-failure button')
 const recheck=async b=>{await wait(b,'[...document.querySelectorAll("button")].some(e=>e.textContent.trim()==="Recheck staff permissions")');assert.equal(await b.value('(()=>{const e=[...document.querySelectorAll("button")].find(e=>e.textContent.trim()==="Recheck staff permissions");if(!e||e.disabled)return false;e.click();return true})()'),true)}
 const chooseBranch=(b,id)=>b.value('(()=>{const e='+branchField+'?.querySelector("select");if(!e)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(e,'+q(id)+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return e.value==='+q(id)+'})()').then(v=>assert.equal(v,true))
-const branchMatch='(()=>{const e='+branchField+';const s=e?.querySelector("select");return s?s.value==='+q(uuid(1))+':e?.querySelector("strong")?.textContent==="Synthetic Naga"})()'
+const branchMatch='(()=>{const e='+branchField+';if(e?.dataset.selectedBranch!==undefined)return e.dataset.selectedBranch==='+q(uuid(1))+';const s=e?.querySelector("select");return s?s.value==='+q(uuid(1))+':e?.querySelector("strong")?.textContent==="Synthetic Naga"})()'
 const context=b=>b.value('({route:location.pathname==="/app/ops"?"ops":location.pathname==="/auth/signin"?"signin":"other",branchMatch:!!('+branchMatch+'),dateMatch:'+dateField+'?.value==='+q(day)+',failure:'+denied+'?"denied":'+network+'?"network":document.querySelector(".ops-failure")?"other":"none",readStatus:document.querySelector(".ops-failure")?"failed":document.querySelector(".ops-visit")?"rows":document.querySelector("#main-content")?.innerText.includes("No appointments in this window")?"empty":"other",matchingRows:'+count+'})')
 async function safeLog(b,stage){const data=await context(b);console.log('NETWORK_RECOVERY '+stage+' '+JSON.stringify(data));return data}
 const stats=b=>b.value('(()=>{const f=window.__networkRecovery;return {auth:f.authReads,membership:f.membershipReads,branch:f.branchChecks,queue:f.queueReads,authFailures:f.authFailures,membershipFailures:f.membershipFailures,nativeFailures:f.nativeFailures,writes:f.writes,unexpected:f.unexpected+window.__cloudIntegrated.unexpected.length,directWrites:window.__cloudIntegrated.directWrites.length}})()')
@@ -103,7 +106,7 @@ async function noPrivate(b){assert.equal(await b.value('!document.querySelector(
 async function open(b,origin,width=1440,theme='light',multi=false){
  await b.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
  await b.goto(origin+'/app/ops?actor=staff&case='+(multi?'multi':'receptionist')+'&theme='+theme+'&reset=1')
- if(multi){await wait(b,branchField+'?.querySelector("select")');await chooseBranch(b,uuid(1))}
+ if(multi){await wait(b,'!!('+branchField+'?.querySelector("select"))');await chooseBranch(b,uuid(1))}
  await wait(b,'!!'+dateField)
  assert.equal(await b.value('(()=>{const e='+dateField+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+q(day)+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return e.value})()'),day)
  await wait(b,count+'===1')
@@ -134,13 +137,16 @@ async function journey(b,origin,fault,width,theme,historical){
  if(offline)await wait(b,'navigator.onLine===true')
  // No navigation, clock change or date re-selection.
  const beforeRetry=await stats(b)
+ await b.value('window.__networkRecovery.holdNextAuth();true')
+ if(historical)await recheck(b);else await retry(b)
+ await wait(b,'window.__networkRecovery.authHeld===true')
+ await noPrivate(b)
+ await b.value('window.__networkRecovery.releaseAuth();true')
  if(historical){
-  await recheck(b)
   await wait(b,dateField+'?.value==='+q(today)+'&&document.querySelector("#main-content")?.innerText.includes("No appointments in this window")')
   const state=await safeLog(b,'historical-recovery')
   assert.deepEqual(state,{route:'ops',branchMatch:true,dateMatch:false,failure:'none',readStatus:'empty',matchingRows:0})
  }else{
-  await retry(b)
   await wait(b,count+'===1')
   const state=await safeLog(b,'corrected-recovery')
   assert.deepEqual(state,{route:'ops',branchMatch:true,dateMatch:true,failure:'none',readStatus:'rows',matchingRows:1})
@@ -165,6 +171,13 @@ test('genuine revoked access and branch/account switch clear private rows and pr
  await arm(b,'revoked');await refresh(b);await wait(b,denied);await noPrivate(b)
  assert.equal(await b.value('!!document.querySelector(".ops-failure button")'),false)
  await safeLog(b,'revoked')
+ await open(b,o,768,'dark',true)
+ await arm(b,'branch-denial');await refresh(b)
+ await wait(b,denied+'&&'+branchField+'?.querySelector("select")?.value===""')
+ await noPrivate(b);assert.equal(await b.value('!!'+dateField),false)
+ await safeLog(b,'branch-denied')
+ await chooseBranch(b,uuid(2));await wait(b,dateField+'?.value==='+q(today)+'&&document.querySelector("#main-content")?.innerText.includes("No appointments in this window")')
+ await noPrivate(b);await noWrites(b)
  await open(b,o,1440,'dark')
  const switched=await b.value('(async()=>{const {supabase}=await import("/src/lib/supabase.ts");const {data,error}=await supabase.auth.setSession(window.__networkRecovery.switchToken());return !error&&data.user?.id==='+q(uuid(7))+'})()')
  assert.equal(switched,true)

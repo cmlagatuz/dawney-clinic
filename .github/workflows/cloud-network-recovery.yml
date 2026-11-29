@@ -27,6 +27,15 @@ jobs:
         env:
           CLOUD_NETWORK_EXPECT_LEGACY: '1'
         run: node --test tests/connected/network-recovery.browser.mjs
+      - name: Existing offline runner checks and fail-closed missing packet
+        run: |
+          set -euo pipefail
+          node --check web/tests/connected/run.mjs
+          node --test web/tests/connected/runtime-guard.test.mjs web/tests/connected/downstream-actions.test.mjs web/tests/connected/pending-checkpoint.test.mjs
+          set +e
+          node web/tests/connected/run.mjs
+          code=$?
+          test "$code" -eq 2
       - name: Strict build
         working-directory: web
         run: npm run build
