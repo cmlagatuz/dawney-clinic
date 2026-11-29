@@ -32,12 +32,12 @@ b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
 # C is the exact combined browser commit bound to future one-use approvals.
-C="a60f09326a87d8162175b27ea8a0ded1c91eda65"
+C="ccbbbd6745c2aad13877eb9add1dd6241b4e71d6"
 APPLICATION="4c74f802fd98be74f7ba49610ae8607359d0630e"
 HARNESS="72302fe01cef65f6137d90d7b9b1903c0fd97997"
 APPLICATION_WEB="729b827c5ce8048386482df3f34185712dc76946"
-COMBINED_WEB="339acec057ae1b1b59078e017d490823f3c8aefe"
-COMBINED_TREE="2a45e876a7216a79b3517b2294acc97668ff428e"
+COMBINED_WEB="fbba274426129119dfaa1bc2dc542223a9ed55b0"
+COMBINED_TREE="6e88eb2606d104ad7e67355972c8625a63caf025"
 CANDIDATE_ROWS={
     ".github/workflows/cloud-booking-performance.yml":("100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"),
     ".github/workflows/cloud-connected-harness.yml":("100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"),
@@ -61,11 +61,12 @@ CANDIDATE_ROWS={
     "web/tests/connected/pending-checkpoint.test.mjs":("100644","b1e84103d4ebc0905b3ea8aa2199e6fd678a672f"),
     "web/tests/connected/public-diagnostics.mjs":("100644","3c53a119e1bd52125328685278ec2329459c3bad"),
     "web/tests/connected/run.mjs":("100644","f437590e25681f0a6a7d52ebe3bb42695ad85ec5"),
-    "web/tests/connected/runtime-guard.mjs":("100644","9faea61ffb8176150119df78c3ada99eaae3f83a"),
+    "web/tests/connected/runtime-guard.mjs":("100644","91054ae8dc70a85329fc0a25a11db60ecddf92e4"),
     "web/tests/connected/runtime-guard.test.mjs":("100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"),
     "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
     "web/tests/fixtures/staff-confirmation-http.mjs":("100644","e84a0c20e06d0f2f1563949f5d68a52df35ca7b8"),
     "web/tests/staff-access-confirmation.browser.test.mjs":("100644","4fd7d0ff057e066823d755dffa71cb78210c05ef"),
+    "web/tests/staff-inventory-operator.browser.test.mjs":("100644","4e0344686cb943eb06a51e91272b316a48922ce3"),
 }
 H="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b"
 WEB="f5dc0a98bf82fc75db7a5bf144f23236523505b8"
