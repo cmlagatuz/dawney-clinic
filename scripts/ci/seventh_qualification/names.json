@@ -1,0 +1,1682 @@
+{
+  "version": 1,
+  "status": "PROVISIONAL_NOT_AUTHORIZATION",
+  "historicalManifestBlob": "6ba389c618c364c628deb9039f1aba58cb28e61e",
+  "tests": [
+    {
+      "name": "exact six server-backed staff actions and truthful status mapping",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "appointment revision/detail comes from matching server branch, not queue or frontend counter",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "server acknowledgment requires exact action, branch, status and revision+1",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "SQLSTATE errors distinguish stale revision, denied, backend absent and lost response",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "uncertain appointment nonce belongs to account-and-branch view across queue reload",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "key requires both account and patient; otherwise idle",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "true empty result is ready+empty and distinct from an error",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "denied/failed read is an error with no list; malformed ready entry also fails closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "rapid patient switching: a settled entry for patient A is never current for patient B",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "account switching: the same patient id under another account is not current",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "rows that do not belong to the selected patient are filtered even from a ready list",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "download/replace gate needs a settled list for the selected patient",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "documents are locked for an existing patient until the read succeeds; new patient is unlocked",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "retry: after an error a fresh settled entry for the same key becomes ready",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "error text is safe: no technical detail, and does not claim there are no files",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "metadata is authoritative only after a settled, successful read with no refresh pending",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "private bucket and limit fixed, supported exact MIME with magic signature",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "reject profile PDF, fake PNG/SVG/HTML, empty and oversize files",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "generated patient paths reject forged IDs, path traversal, invalid extension",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "sanitize hostile names and reject inconsistent patient metadata",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verification return: only the exact /book hint (or a valid same-tab intent) selects booking",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "email redirect carries only a constant navigation hint, never data",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: valid verified branch window and amount scale only from server",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: limit and hasMore never default to an empty or complete read",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: deny foreign branch, foreign owner identity, duplicate, malformed IDs",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: reject unapproved invoice status, currency, scale and date",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: reject inaccurate subtotal, refund/paid reconciliation, negative and float amounts",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: response drops restricted medicine cost and unsanctioned owner data",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: detail identity requires exact authorized branch and invoice",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: itemization rejects duplicate lines, cross-invoice lines and malformed values",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: verified payment and receipt must reference this invoice and settled payment ID",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: no invented paid or receipt records from an empty authorized detail",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: format rejects unsafe, unknown or fractional minor-unit amounts",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: sort/filter only already verified rows, no guessed finance aggregations",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: denied, unavailable, network and malformed reply remain distinct",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: production adapter has NO finance SQL/HTTP/mutations, routes remain feature OFF",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: protected production routes never invent owner/staff financial data or send writes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD billing: synthetic branch invoice/detail/payment/receipt UI, responsive and fail-closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "anonymous signup/login continuation stores only validated non-PII intent",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "expired malformed or forged booking payload is discarded",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "array-valued, non-string and stored booking UUID intents fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "uppercase UUID inputs normalize before RPC and persisted-row checks",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Asia/Manila clinic local time roundtrips and does not use visitor/device timezone",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "DST ambiguous and missing clock hours fail closed rather than choosing a slot",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "legacy only when table missing or policy unapproved",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "policy read failures fail closed (never legacy)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "approved policy: service / no-services / incomplete / unknown",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "only allowlisted adapter messages are shown; policy flips are detected",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "full 90-day 5-minute Manila policy equals the actual frozen Chromium complete slot-set digest",
+      "multiplicity": 1,
+      "source": "booking"
+    },
+    {
+      "name": "complete slot-set equivalence against frozen reference across boundaries and DST",
+      "multiplicity": 1,
+      "source": "booking"
+    },
+    {
+      "name": "one converter handles gaps/folds and exact UTC readback without cross-zone contamination",
+      "multiplicity": 1,
+      "source": "booking"
+    },
+    {
+      "name": "bounded per-generation cache keeps the complete offset scan and no global formatter state",
+      "multiplicity": 1,
+      "source": "booking"
+    },
+    {
+      "name": "old owner form still inserts unchanged legacy payload while policy is unapproved",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "before migration, old form continues through the legacy adapter",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "approved policy blocks service-less direct insert before any write",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no service request can downgrade to legacy, including with nonce hidden in details",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "approved service-aware flow calls RPC exactly once with stable nonce and requested status",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "service flow never silently falls back while clinic hours are unapproved or missing",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "network, auth or permission errors stop submissions without a fallback",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "approved request validates UUIDs, UTC time and concern before any write",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RPC conflict or Auth denial is propagated without legacy fallback",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "exact retry preserves nonce and real later staff-confirmed status",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "if policy approval changes during a legacy insert, PostgreSQL refusal propagates",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "closed result status enum never allows legacy or assumed approval",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "fully approved Naga service and real room only; never display hours or singleton",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "malformed, injected and upper-case branch IDs",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "branch OFF, hidden policy, wrong branch policy all deny service reads",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "missing exact schema versus backend error across every stage",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "anonymous RLS-hidden resource links and room visibility never imply ready",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "invalid owner schedules do not borrow Monday-Saturday public display hours",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "zero published services is unavailable, never legacy",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "unpublished, foreign-branch or malformed returned services fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "foreign service, invalid resource ID and capacity bypass rejected",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "cross-branch/inactive room cannot make a service eligible",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "only eligible service and room are emitted, not unlinked service",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "reload() captures the account and refuses to write patients after an account change",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "save() only clears \"saving\" for the account that started it",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "retries finalise a retained object path via retryMode() instead of re-uploading",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "the form cannot be saved, closed or re-targeted while anything is uploading",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "saved pending files are replaced by refreshed private metadata only once it is synced",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "27 actual routes have unique source-backed contracts, roles, migrations and negative gates",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "machine contract registry matches EVERY actual React Router path, including staff/inventory operator routes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "communications and finance have no imagined SQL/RPC contract or active client transport",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "staff navigation derives from current server assert for EVERY branch; no user-controlled role hint",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "flags never grant privilege or make disabled modules clickable",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "chart and finance never write; pharmacy adapter uses only bounded, branch-scoped readers",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "owner, clinical and consent paths are guarded and private document, booking match authoritative rows",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "missing clinical/vaccination/prescription/stock/finance/messages never represented as persisted",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD default-release: valid staff cannot activate hidden Ops, chart, stock, billing or message writes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD release bridge: six widths/themes, authorized branch module navigation and no message sends",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD release bridge: owner A/B isolation, revoked and receptionist/vet/admin staff access across real links",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD release bridge: actual staff read-only modules, owner overview booking link, authentic 404 and anonymous sign-in",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD chart: live Chromium synthetic 50/51, responsive theme, denied, stale context and receptionist",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD synthetic encounter: two veterinarian attribution, CAS conflict and idempotent retry",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "clinical boundary keeps 50/51 appointment pages immutable and bounded",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "clinical record 50/51 pages strictly match branch/patient/provenance contract",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "draft pagination is ordered by immutable createdAt not changed updatedAt",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "malformed pages and wrong identities fail closed without leaking the patient",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "reject forged cursor, out-of-order pages, duplicates and nonsensical limits",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "not_found/denied/unavailable are not silently converted to empty chart",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "strict acknowledgement requires matching actor, branch, patient, visit and CAS revision",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "save ticket is reused on network retry and replaced on changed payload/revision",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "user input controls are bounded; backend errors keep distinct statuses",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD clinical sections contain navigation for encounter, history and orders",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "every draft starts empty; cannot validate an empty encounter or submit by default",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "complete encounter draft validates in-memory only, no save method",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "treatment needs procedure and details",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "vaccination requires valid date and lot; no fabricated actual administration",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "prescription requires medication, directions and duration",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "unprintable text and overlength notes fail rather than silently truncate",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "unsupported or malformed drafts fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "visits never come from guessed or unrelated patient identifiers",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "clinical read adapter imports branch-scoped source only (no unscoped patient/history helper)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD clinical browser: staff-scoped chart, themes/widths, keyboard, no writes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD real clinical route: exact visit, lost ACK, exact receipt and authoritative draft revisions",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD connected clinical route: administrator, responsive keyboard, read retry and stale branch/account responses",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD durable receipt route: unknown, missing, malformed, readback failure, newer revision and forced sign-out",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD receipt continuity: document reload, fresh session, lost unsaved text and no mutation replay",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD receipt scope: held lookup, native history, branch/account replacement and denied readback",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "pet validation strips owner forgery and invalid dates",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "booking is always 30 minutes, UTC-converted and cannot forge owner/status",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "conflicting Postgres exclusion yields a clear booking retry explanation",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "profile field validation trims and forbids owner_id injection",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "redirect target is restricted to internal application paths",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verified users must have confirmation and may not be anonymous",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "new-account password policy accepts eight letters/digits, rejects weak values",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "eligible only for typed, active, supported, non-pending species",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "legacy/uncategorised or review-flagged records need review; never inferred from the free-text label",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "unverifiable → unknown (fail closed)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "annotate keeps every record, picks first eligible, and messages never promise treatment",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD integrated owner request to staff queue/clinical chart/pharmacy with no unauthorized writes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: date boundaries use a valid branch-local ISO day",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: FEFO eligibility comes only from reviewed server candidate IDs",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: all authorized payloads are strictly checked and cost fields stripped",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: malformed or cross-branch lots and ledger denied, never silently hidden",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: FEFO must remain in server expiry/receipt/lot/id order",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: bounded pages carry honest incomplete marker",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: nonconfigured medication is not automatically out of stock",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: low vs out, near vs expired and search are distinct",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: denial, missing migration, network failure are not empty stock",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD inventory: frontend port is read-only, exactly allowlisted cost-free SELECT columns",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD Issue78: real Chromium pharmacy isolation, FEFO, statuses, keyboard and no writes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Naga is the default and primary branch; Cavite is secondary",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "owner-approved addresses and links are exact (Issue \\#76)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "every link is plain HTTPS on an allowed host, with no query, credentials or patient data",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "hours: Monday–Saturday 8–5 Asia/Manila only; Sunday never asserted; branch data is frozen",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "exactly the eight approved Naga categories, in order, as plain labels",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no invented phone, price, duration, chat integration, or booking CTA on categories",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Cavite appears only as an information/contact profile: no Cavite booking path",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no General Trias / Cavite-only identity left as the primary title or SEO",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "external links open safely and announce the new tab; booking policy/flags untouched",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD eight RPC names exactly match ASTRA PR126 and all feature flags require explicit true",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "self request and my status only accept authoritative kind and server-approved branch",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "scoped staff roster and review match requested branch, target and revision fields",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "admin review guard rejects self-elevation, unapproved target branches and role attached to revoke",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "create, receive and readback require exact branch, product, item and numeric quantity",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "edit CAS result cannot be faked with bad source shape",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "known SQLSTATE errors distinguish denied/conflict/stale from uncertain outcome",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "operator forms use verified readback and preserve same payload ID after uncertain response",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "review acknowledgement must match exact requested action, scoped role, branches and CAS revision",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "inventory create and receipt response must match category, unit, zero opening and exact replay ID",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "edit acknowledgement rejects returned fields that disagree with exact CAS edit",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "single membership: one branch offered and auto-selected",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "multiple memberships: all offered in catalog order, NO default selection",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no verified membership → nothing offered (denied); never manufactured",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "forged / foreign / malformed rows are dropped and counted",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "duplicate rows for one branch (impossible server-side) are dropped entirely, others kept",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "a membership for a branch missing from the public catalog is never offered",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "non-array server answers fail (no empty-looking success)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "selection must be one of the offered ids",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "port: null without a user id; exposes exactly load/assertBranch/window/counts",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "port.load derives from server rows for THIS account only",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "assertBranch: server must echo the same id; forged shape never reaches the server",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "denied branch (42501) and network errors pass through unchanged — never an empty list",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "window/counts are bound to one well-formed branch id; bad ids are denied before any request",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "static: ops code never derives authority from JWT/user metadata, URL or browser storage",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "static: production Operations is branch-only, no global queue/count fallback, flag OFF",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "clinic day/week/range windows are exact half-open UTC bounds <=24h",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "week is Monday-start, seven consecutive dates, any weekday selects the same week",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "validateWindow fails closed on malformed, oversize, lookahead or untyped payloads",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "window state: hasMore is never complete or empty; zero only for a complete zero-row read",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "flow lanes use only persisted statuses; consult is a labelled gap with no data",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "KPI contracts: lower bounds on incomplete windows, unavailable metrics are never zero",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "counts must be real non-negative integers",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "error classification: denial, network, unavailable and generic never leak raw text",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "display helpers use real ids only",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "static guards: no backend imports, no demo data, no in_consult status, no secrets",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "route and nav exist only behind the build flag, which defaults OFF",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no user → no port (nothing is ever requested)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verify returns only {userId, role} for the same account and a known role",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verify fails closed: other account, inactive, unknown/owner role, empty → denied",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "backend errors pass through unchanged (denial, network, schema) — never become empty data",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "window/counts are bound to the port account and pass UTC bounds through untouched",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "revoked membership: the NEXT read re-verifies server-side and is denied (no cached rows)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "the port exposes exactly three read methods",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Asia/Manila day boundaries: half-open 24h windows, no gaps/overlap across the week",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "hasMore: 250 complete, 251st → incomplete; KPIs never present a truncated day as complete",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "incomplete or malformed counts are rejected, not shown as 0",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "static: active port imports only verified branch readers and never any global queue/count",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "the service-less form renders ONLY for settled legacy mode; no approved/unknown state falls through to it",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "REPRODUCTION of the old failure: the DB trigger rejection of a service-less insert was shown as a generic conflict and never switched the form",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "policy-flip detection is narrow: conflicts, permissions, network and unrelated errors do not trigger it",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "approved policy can never fall back to the legacy insert through the real transition adapter",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "both branch booking routes gate the forms on the approved reader and have no legacy submit path",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD: default patient/profile/booking reads fail closed across two accounts and six responsive themes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD: catalog flag test-only, Chow Chow and three private attachment categories; metadata retry has no second Storage upload",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "exact metadata identity is required before discarding all three pending private document categories",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "failed metadata finalization retries the same private object without re-upload or cross-patient path",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "three attachment types reject unsupported MIME and forged signatures without uploading",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "patient and account identity mismatches cannot render or download stale private metadata",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Dog Chow Chow remains selectable; Mixed/Unknown/NA remain distinct and species changes reset breed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "stale service-species permission is never treated as a verified booking decision",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "booking return hint is PII-free, expires, and never carries owner/patient notes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Manila wall clock converts strictly while nonexistent DST time refuses invented availability",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "species are grouped in clinical order covering companion, livestock, birds, reptiles, fish and exotic",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "search matches label, scientific name, case and accents; empty groups disappear",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "changing species resets the breed; re-selecting the same species keeps it",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "breed control is disabled until a species is chosen and while loading/failed/empty",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "a breed must be one of the breeds loaded for the current species",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "upload state machine: select → uploading → saved, error retry, unindexed keeps object path",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "upload errors expose only safe, actionable messages",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "retryMode: a retained private object path is ONLY finalised, whatever the status (unindexed or error after failed finalisation)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "retryMode: an upload that failed before reaching storage (no path) uploads again; no file → upload",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "uploadsBusy: true only while a transfer is in flight",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "savedToClear: saved pending files are dropped only after metadata is synced; unsaved/failed files are never touched",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD professional UI: public hierarchy, short viewports, readable controls, drawer keyboard and theme contrast",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD: public routes, Naga/Cavite, two themes and three widths, fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "primary-branch exports are Naga and unconfirmed facts stay null",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "tel links are built only from plausible numbers",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no slots without an approved, complete policy (never default hours)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "slots follow clinic-local weekday, duration, lead time, holidays and Asia/Manila → UTC",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "lead time removes slots that start too soon and the window is capped by max_advance_days",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "12-hour clock labels",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "public pages never contain invented services, prices, 24/7 or hours",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 all eight typed RPC names are identical in backend, CLOUD and PostgreSQL",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 CLOUD types directly bind ASTRA canonical parameters rather than duplicate",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 both independent browser write gates remain OFF unless explicitly true",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 deleted-session direct SELECT guard intersects all five base RLS scopes",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 request approval and separate accountant stay server checked",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 stock reply requires actual ten-unit server receipt, matching actor and nonce",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "RC0 authorized 10-unit persistence cannot be fabricated by local result",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD RELEASE: full clinic owner-to-operator route acceptance with source-gated finance and clinical",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD RELEASE: real public discovery, 360/768/1440 light/dark and PII-free booking sign-in return",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD RELEASE: chart 50/51, creator versus editor, safe draft CAS and role privacy",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "view: idle without a service, loading until THIS service has settled",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "stale response from the previously selected service is never current and cannot unlock a patient",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "dog eligible for service A but not B; per-service mapping drives eligibility",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "a valid empty mapping disables every patient (offered to no animals)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "lookup errors are not an empty mapping: block submission, keep patients unchanged, offer retry text",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "submit gate needs global eligibility AND a matching settled mapping",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "service reason text is explicit and never promises treatment",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "auth reader returns only selected service mapping",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "zero approved species is a legitimate empty result",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "anonymous, missing or unconfirmed identities never query the mapping",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Auth server errors and malformed UUIDs fail before database access",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "PostgREST denial does not masquerade as zero eligible species",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "malformed or missing results fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "real Chromium: both booking routes use only valid 09:05 grid and exact one-day horizon",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "REPRO: 09:05 opening on 15-minute midnight grid starts at 09:15, never 09:05/09:20/09:35",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "REPRO: exact 24-hour upper horizon, not the whole next clinic day (inclusive endpoints)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "lead and horizon use exact UTC instants, including milliseconds",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "complete approved duration fits within one interval and does not cross clinic midnight",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "timezone offset is clinic-local, independent of device timezone",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "DST spring-forward uses actual UTC duration for local closing and skips nonexistent wall time",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "holidays, invalid or incomplete policies and malformed intervals fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "both production booking routes consume this same generator rather than duplicating local slot logic",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "exact confirmation survives asynchronous refresh, focus, duplicate click and all widths/themes",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "failed, malformed and denied request acknowledgement never confirms staff access",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "failed/malformed/denied readback or inconsistent pending grants never confirms",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "failed, malformed, denied or changed refresh clears previously verified confirmation and cannot resurrect it",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "uncertain same-payload retry remains frozen and commits exactly one synthetic request",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "focus during held post-ACK read defers refresh; stale earlier refresh cannot replace newer rejection",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "same-document synthetic Auth account switch discards held old-account pending read and prior confirmation",
+      "multiplicity": 1,
+      "source": "staff"
+    },
+    {
+      "name": "flag OFF: 360/768/1440 light+dark, keyboard, NO RPC or sensitive fallback",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "actual staff route: requested -> confirmed -> checked in -> encounter-linked completed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "decline and no-show use persisted cancelled/no_show; receptionist cannot complete",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "lost ACK survives branch queue revalidation; same nonce replay no second increment; conflict and denied clear context",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "missing revision, foreign response, incomplete encounter, branch and account switching denied",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "UUID guard denies malformed or forged IDs before any network request",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "membership list verifies current real Auth user/global role; catalog is public read-only",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verified, RLS-filtered Naga queue returns exact 0/249/250/251 and NEVER Cavite",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Manila UTC day and week bounds are half-open and per-day <=24h",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "invalid UTC windows, corrupt rows and backend errors fail closed (not empty)",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "revoked branch, inactive global role, account switch midflight cannot release stale queue",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "branch patient/status counts are exact only for authorized invoker RPC",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "self registered verified owner sees none -> submits branch-only request -> actual pending readback and refresh",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "administrator branch-scoped staff review supports approval, role change, revoke, accountant isolation",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "receptionist Add Item then Receive Stock 10, exact event and persistent server-confirmed quantity after refresh",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "lost receipt acknowledgement retries EXACT SAME UUID and never receives twenty",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "trusted bootstrapped administrator with no applicant row retains verified branch, cannot self-request",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Add Item nonce survives focus revalidation and form remount after a committed lost ACK",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Receive Stock nonce survives focus revalidation and never doubles committed stock",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "wrong-role, revoked, failed RPC, account switch and all widths/themes remain fail-closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verified signup/verification and pending staff status never grant staff privileges",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "administrator preview, receptionist/doctor/accountant denial and revocation are fail-closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "receptionist draft/receipt validation, no writes, responsive/dark, keyboard and refresh",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "new medicine form accepts valid synthetic draft without posting to a server",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "medicine requires formulation and strength, while supplies and consumables do not",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "invalid code, fractional and negative stock point, missing name and suspicious supplier are blocked",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "synthetic quantity ten, valid lot and future expiry pass local receipt validation",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "receiving rejects fractional, negative, zero and oversized stock quantities",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "receiving rejects expiry before received date, expired lots, impossible dates and absent branch",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "operator modules never invent an authenticated mutation endpoint",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "stock retry tickets are account-scoped and survive secure focus remounts",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "existing administrator with backend state none still requires independent branch assertion",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "admin/receptionist only inventory editing; accountant is never an administrator surrogate",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "CLOUD: owner requested booking enters branch-only Operations, clinical context and read-only pharmacy",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "verified active staff roles are returned only from the server-authorized membership row",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "owner without staff, revoked staff and forged role all fail closed",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "anonymous, unconfirmed, wrong-account and missing Auth identities cannot reach membership query",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "Auth and staff query errors reject, never imply staff access",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "bounded UTC window is queried with a RLS-scoped SELECT and real rows",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "0, 249 and 250 appointments are complete; 251+ report hasMore and display at most 250",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "timezone guesses, malformed calendar dates and overlong windows are denied before reads",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "empty queue is real; denied/malformed responses never become fake emptiness",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "dashboard counts are real server counts and zero is valid",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "unknown, malformed or denied counts fail closed, not zero",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "light: text pairs meet WCAG AA 4.5:1",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "light: focus ring, input borders and primary control meet 3:1",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "dark: text pairs meet WCAG AA 4.5:1",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "dark: focus ring, input borders and primary control meet 3:1",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "OS-preference dark fallback mirrors explicit dark theme",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "theme init is an external script (CSP forbids inline) and storage failure is handled",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "no generic medical cross is used as the clinic mark",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "owner logo assets are committed, square and wired into the Brand component",
+      "multiplicity": 1,
+      "source": "rc2"
+    },
+    {
+      "name": "branch queue never releases already-read rows after fresh Auth or membership transport failure; retry reasserts exact scope",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read returned and thrown Auth transport failures are sanitized retryable failures before any membership read",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read returned and thrown membership transport failures never use successful Auth or stale membership as authority",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read explicit Auth and membership 401/403/42501 denial overrides misleading transport text",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read unknown errors and malformed response envelopes remain unverified without raw diagnostic or access",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read wrong account anonymous malformed verification and inactive or forged membership still deny",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "staff-read actual SDK fetch adapter returns Auth and membership failures separately and revalidates both after recovery",
+      "multiplicity": 1,
+      "source": "astra"
+    },
+    {
+      "name": "CLOUD downstream finance oracle rejects missing hidden duplicate enabled controls and unauthorized branch",
+      "multiplicity": 1,
+      "source": "cloud"
+    },
+    {
+      "name": "CLOUD downstream overview oracle waits for three delayed statistics and rejects terminal or incomplete states",
+      "multiplicity": 1,
+      "source": "cloud"
+    },
+    {
+      "name": "CLOUD downstream clinical and pet readiness rejects wrong context stale drafts denied reads and missing documents",
+      "multiplicity": 1,
+      "source": "cloud"
+    }
+  ]
+}
