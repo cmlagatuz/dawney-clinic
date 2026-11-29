@@ -9,6 +9,7 @@ import {useOpsData} from '../../ops/useOpsData'
 import {useBranchScope} from '../../ops/useBranchScope'
 import type {OpsReadPort} from '../../ops/read-port'
 import {AppointmentLifecyclePanel, type AppointmentTicket} from './AppointmentLifecyclePanel'
+import {APPOINTMENT_WRITES_ENABLED} from '../../appointments/port'
 import {OPS_RANGES, OPS_STATUSES, OPS_TIME_ZONE, addDays, buildKpis, formatDayLabel, isIsoDate, shortRef, todayInZone, weekDates, windowState} from '../../ops/ops-model.mjs'
 
 const ROLE_LABEL = {administrator: 'Administrator', veterinarian: 'Veterinarian', receptionist: 'Receptionist'} as const
@@ -145,7 +146,7 @@ function OpsView({port, branchName, branchId, accountId, onDenied, onPending}: {
         {state === 'incomplete' && <Notice tone="warning" title="Incomplete: more than 250 appointments matched">Only the first 250 by time are shown and every count is a lower bound (≥). Narrow the time range to see the rest.</Notice>}
         {state === 'empty' ? <EmptyState icon="calendar" title="No appointments in this window">The verified branch read returned no appointments for {label}{range !== 'all' ? ' in this time range' : ''}. Nothing is invented to fill the day.</EmptyState>
           : filtered.items.length === 0 ? <EmptyState icon="calendar" title="No matching appointments in the loaded rows">Choose a different status or resource{win.hasMore ? ', or narrow the time range: more records exist beyond this first 250-row window' : ''}.</EmptyState>
-          : view === 'board' ? <FlowBoard win={filtered} onSelect={selectAppointment} />
+          : view === 'board' ? <FlowBoard win={filtered} onSelect={selectAppointment} transitionReviewEnabled={APPOINTMENT_WRITES_ENABLED && session.status === 'ok'} />
           : <section aria-labelledby="ops-sched-h" className="ops-section"><h2 id="ops-sched-h" className="ops-h2">Schedule · {label}</h2>
               <p className="ops-help">Only booked appointments are drawn. No working hours, breaks or holidays are shown because none are published.</p><DayList win={filtered} onSelect={selectAppointment} /></section>}
       </>}

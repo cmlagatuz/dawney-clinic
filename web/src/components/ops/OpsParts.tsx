@@ -6,7 +6,9 @@ import type {OpsErrorKind, OpsKpi, OpsRow, OpsWindow} from '../../ops/ops-model.
 
 /* Presentation only. Data arrives already verified by the read port and ops-model validators. */
 
-const TRANSITION_REASON = 'Status changes are not enabled yet: they need an audited transition contract.'
+const TRANSITION_REASON = 'Status changes are unavailable in this view.'
+const TRANSITION_OFF = 'Status changes are not enabled in this release. Review appointments without changing their status.'
+const TRANSITION_ON = 'Appointment lifecycle controls are enabled. Review an appointment to check available actions. The server checks permissions and validates each change. Completing a visit changes appointment status only; it does not finalize clinical records.'
 
 export function Notice({tone, title, children, role}: {tone: 'warning' | 'danger' | 'info'; title: string; children?: ReactNode; role?: 'alert' | 'status'}) {
   return <div className={`ops-notice ops-notice-${tone}`} role={role ?? (tone === 'info' ? 'status' : 'alert')}>
@@ -57,10 +59,10 @@ export function VisitCard({row, lane, onSelect}: {row: OpsRow; lane?: string; on
   </li>
 }
 
-export function FlowBoard({win,onSelect}: {win: OpsWindow;onSelect?: (id:string)=>void}) {
+export function FlowBoard({win,onSelect,transitionReviewEnabled=false}: {win: OpsWindow;onSelect?: (id:string)=>void;transitionReviewEnabled?: boolean}) {
   const flow = buildFlow(win.items)
   return <section aria-labelledby="ops-flow-h" className="ops-section"><h2 id="ops-flow-h" className="ops-h2">Appointment flow</h2>
-    <p className="ops-help">{TRANSITION_REASON} Lanes show persisted appointment statuses only.</p>
+    <p className="ops-help">{onSelect ? transitionReviewEnabled ? TRANSITION_ON : TRANSITION_OFF : TRANSITION_REASON} Lanes show persisted appointment statuses only.</p>
     <div className="ops-board">{flow.lanes.map(l => <section key={l.key} className={l.persisted ? 'ops-lane' : 'ops-lane is-gap'} aria-labelledby={`lane-${l.key}`}>
       <header><h3 id={`lane-${l.key}`}>{l.label}</h3>{l.persisted && <span className="ops-count" aria-label={`${l.items.length}${win.hasMore ? ' or more' : ''} appointments`}>{win.hasMore ? '≥' : ''}{l.items.length}</span>}</header>
       {l.persisted
