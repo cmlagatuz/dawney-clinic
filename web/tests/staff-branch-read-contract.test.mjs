@@ -165,3 +165,33 @@ test('branch patient/status counts are exact only for authorized invoker RPC',as
  }
  await assert.rejects(queryBranchDashboardCounts(harness(),A,C),e=>e.code==='42501')
 })
+
+test('branch queue never releases already-read rows after fresh Auth or membership transport failure; retry reasserts exact scope',async()=>{
+ for(const stage of ['auth','membership']){
+  const db=harness({rows:[row()]})
+  const getUser=db.auth.getUser,from=db.from
+  let reads=0,fail=true
+  db.auth.getUser=async()=>{
+   if(stage==='auth'&&fail&&++reads===2)return {data:{user:null},error:{name:'AuthRetryableFetchError',status:0}}
+   return getUser()
+  }
+  db.from=table=>{
+   const query=from(table)
+   if(table!=='staff_memberships'||stage!=='membership')return query
+   return {select:(...args)=>{const selection=query.select(...args);return {eq:(...eqArgs)=>{
+    const filter=selection.eq(...eqArgs);return {maybeSingle:async()=>{
+     if(fail&&++reads===2)return {data:null,error:{code:'',message:'TypeError: Failed to fetch'},status:0}
+     return filter.maybeSingle()
+    }}
+   }}}}
+  }
+  await assert.rejects(queryBranchQueueWindow(db,A,N,UTC_FROM,UTC_TO),e=>e.kind==='network'&&e.code==='STAFF_READ_TRANSIENT')
+  assert.equal(db.calls.filter(x=>x[0]==='from'&&x[1]==='appointments').length,1)
+  fail=false;db.calls.length=0
+  const result=await queryBranchQueueWindow(db,A,N,UTC_FROM,UTC_TO)
+  assert.equal(result.items.length,1);assert.equal(result.items[0].id,row().id)
+  assert.equal(db.calls.filter(x=>x[0]==='rpc'&&x[1]==='assert_staff_branch').length,2)
+  db.globalActive=false
+  await assert.rejects(queryBranchQueueWindow(db,A,N,UTC_FROM,UTC_TO),e=>e.kind==='denied'&&e.code==='42501')
+ }
+})

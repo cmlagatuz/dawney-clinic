@@ -1,6 +1,12 @@
 import type {SupabaseClient} from '@supabase/supabase-js'
 export type StaffRole='administrator'|'veterinarian'|'receptionist'
 export const STAFF_ROLES:readonly StaffRole[]
+/** A rejected verification has no usable session, for every kind. */
+export type StaffReadFailure = Error & (
+ {kind:'network';code:'STAFF_READ_TRANSIENT'} |
+ {kind:'denied';code:'42501'} |
+ {kind:'error';code:'STAFF_READ_UNVERIFIED'}
+)
 export type VerifiedStaffSession={userId:string;role:StaffRole;isActive:true}
 export type StaffQueueRow={
  id:string;pet_id:string;owner_id:string;resource_id:string;starts_at:string;ends_at:string;
