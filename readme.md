@@ -1,5 +1,14 @@
 # Dawney Veterinary Clinic
 
+## PM checkpoint — 29 November 2026, 21:44 Asia/Riyadh
+
+- Sixth actual isolated execution [46270742423](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46270742423/job/141370855577): 19/24 eligible passed (+13), 16 persistence-backed, one request receipt, two browser-only; one failure, four not run, four optional blocked, zero unknown. Actual admission and revalidation verified; intermediate pending staff checkpoint observed.
+- Staff registration, administrator approval, staff persistence, Operations confirmation, clinical drafts, inventory/pharmacy and scoped denials accepted within exercised isolated scope. STAFF-01 and TIME-01 scoped closed; LIFE-01 confirmation subcase closed only; session revocation unverified.
+- NETWORK-01 P1: queue recovery after disconnect timed out; source error taxonomy defect confirmed, historical causal sequence unverified. [PM correction directive](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7260748645). Seventh execution HOLD; all six previous grants consumed.
+- PR163 offline operator verifier independently security accepted; no genuine operator approval. Final sixth PR157/159/162 preserved. Hosted UAT 0/34, clinical NO-GO; managed hosted recovery, physical parity, policies and Owner approval outstanding.
+
+---
+
 ## PM checkpoint — 29 November 2026, 15:17 Asia/Riyadh
 
 - Fifth isolated connected execution [46230078874](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46230078874/job/141243709762): 6/24 eligible passes, 1 failure, 17 not run and four blocked; booking and private attachment scoped closures retained; actual staff confirmation not accepted.
