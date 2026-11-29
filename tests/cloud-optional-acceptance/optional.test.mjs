@@ -108,24 +108,41 @@ const raw={...query,kind:'committed',currentRevision:1,draftId:id(7),receipt}
 const draft={id:id(7),branchId:scope.branchId,petId:scope.petId,appointmentId:scope.appointmentId,authorId:scope.accountId,editorId:scope.accountId,revision:1,status:'draft',...content,createdAt:stamp,updatedAt:stamp}
 const chartQuery={accountId:scope.accountId,branchId:scope.branchId,petId:scope.petId,ownerId:scope.ownerId,section:'drafts',cursor:null,limit:50}
 const page={kind:'ok',accountId:scope.accountId,branchId:scope.branchId,section:'drafts',patient:{id:scope.petId,ownerId:scope.ownerId,name:'Offline synthetic patient',species:'Dog',breed:null,sex:'unknown',birthDate:null,taxonomyReviewNeeded:false},items:[draft],hasMore:false,nextCursor:null}
-// Test-side oracle only: an exact matching receipt AND separately validated
-// chart and attribution are necessary. No database or browser save is claimed.
-function exactReadback(receiptRaw,chartRaw,original=ticket){
- const observed=validateClinicalReceipt(receiptRaw,query)
+// Test-side oracle only, not React or server execution. A receipt proves a
+// historical commit; the independently read chart must be at least as new
+// as the authoritative currentRevision observed by that receipt lookup.
+function classifyCommittedReadback(receiptRaw,chartRaw,original=ticket){
+ const observed=validateClinicalReceipt(receiptRaw,{...query,requestId:original.requestId})
  assert.equal(observed.kind,'committed')
  assert.equal(observed.receipt.revision,original.expectedRevision+1)
  const verified=validateChartPage(chartRaw,chartQuery)
  assert.equal(verified.kind,'ok')
- const row=verified.items.find(x=>x.appointmentId===scope.appointmentId)
- assert.ok(row);assert.equal(row.id,observed.draftId)
+ const rows=verified.items.filter(x=>x.appointmentId===scope.appointmentId)
+ assert.equal(rows.length,1,'one matching draft in observed page')
+ const row=rows[0]
+ assert.equal(row.id,observed.draftId)
+ assert.ok(row.revision>=observed.currentRevision,'current chart is older than receipt observation')
+ if(row.revision>observed.receipt.revision)
+  return {kind:'historical-newer-review',committedRevision:observed.receipt.revision,chartRevision:row.revision,automaticMutationRetry:false}
  assert.equal(row.revision,observed.receipt.revision)
  assert.equal(row.editorId,scope.accountId)
  assert.equal(Date.parse(row.updatedAt),Date.parse(observed.receipt.savedAt))
  assert.equal(draftSnapshot(row),original.snapshot)
+ return {kind:'exact-current',committedRevision:observed.receipt.revision,chartRevision:row.revision,automaticMutationRetry:false}
+}
+// Preserve strict exact-current assertion: a historical receipt is NOT a
+// truthy success substitute. Invalid/unknown evidence is unresolved.
+function exactReadback(receiptRaw,chartRaw,original=ticket){
+ assert.equal(classifyCommittedReadback(receiptRaw,chartRaw,original).kind,'exact-current')
  return true
+}
+function observeWithoutRetry(receiptRaw,chartRaw,original=ticket){
+ try{return classifyCommittedReadback(receiptRaw,chartRaw,original)}
+ catch{return {kind:'unresolved',automaticMutationRetry:false}}
 }
 test('clinical exact receipt and independent readback predicates match synthetic fixtures',()=>{
  assert.equal(exactReadback(raw,page),true)
+ assert.deepEqual(classifyCommittedReadback(raw,page),{kind:'exact-current',committedRevision:1,chartRevision:1,automaticMutationRetry:false})
  assert.equal(validateDraftAcknowledgement({...draft,kind:'saved'},{...scope,expectedRevision:0},scope.accountId).revision,1)
 })
 test('clinical receipt rejects wrong scope, UUID, cursor, revision and audit metadata',()=>{
@@ -146,6 +163,48 @@ test('clinical exact receipt alone fails on newer, missing, mismatched or malfor
  }
  assert.throws(()=>exactReadback(raw,{...page,items:[]}))
 })
+test('receipt revision 1/currentRevision 2 rejects stale chart revision 1 even with matching attribution and content',()=>{
+ const advanced={...raw,currentRevision:2}
+ assert.equal(validateClinicalReceipt(advanced,query).currentRevision,2)
+ assert.throws(()=>classifyCommittedReadback(advanced,page),/older than receipt observation/)
+ assert.throws(()=>exactReadback(advanced,page))
+ assert.deepEqual(observeWithoutRetry(advanced,page),{kind:'unresolved',automaticMutationRetry:false})
+})
+test('receipt revision 1/currentRevision 2 with chart revision 2 or later requires historical-commit review, never exact current success',()=>{
+ const advanced={...raw,currentRevision:2}
+ for(const revision of [2,3]){
+  // Later authorized editors/content need not equal the original save.
+  const newer={...draft,revision,editorId:id(99),complaint:'Newer synthetic content',updatedAt:'2026-11-29T00:01:00Z'}
+  const chart={...page,items:[newer]}
+  assert.deepEqual(classifyCommittedReadback(advanced,chart),{kind:'historical-newer-review',committedRevision:1,chartRevision:revision,automaticMutationRetry:false})
+  assert.throws(()=>exactReadback(advanced,chart))
+ }
+ // The chart can advance after a receipt observation that was exact then.
+ assert.equal(classifyCommittedReadback(raw,{...page,items:[{...draft,revision:2}]}).kind,'historical-newer-review')
+})
+test('historical review still requires exact ticket, actor, context, draft identity and committed revision',()=>{
+ const advanced={...raw,currentRevision:2},chart={...page,items:[{...draft,revision:2}]}
+ for(const field of ['accountId','branchId','petId','appointmentId','requestId','draftId'])
+  assert.throws(()=>classifyCommittedReadback({...advanced,[field]:id(99)},chart))
+ assert.throws(()=>classifyCommittedReadback({...advanced,receipt:{...receipt,requestId:id(99)}},chart))
+ assert.throws(()=>classifyCommittedReadback({...advanced,receipt:{...receipt,revision:2}},chart))
+ assert.throws(()=>classifyCommittedReadback(advanced,chart,{...ticket,expectedRevision:1}))
+ assert.throws(()=>classifyCommittedReadback(advanced,chart,{...ticket,requestId:id(99)}))
+ for(const field of ['accountId','branchId'])assert.throws(()=>classifyCommittedReadback(advanced,{...chart,[field]:id(99)}))
+ for(const field of ['id','ownerId'])assert.throws(()=>classifyCommittedReadback(advanced,{...chart,patient:{...chart.patient,[field]:id(99)}}))
+ assert.throws(()=>classifyCommittedReadback(advanced,{...chart,items:[{...chart.items[0],appointmentId:id(99)}]}))
+ assert.throws(()=>classifyCommittedReadback(raw,{...page,items:[{...draft,editorId:id(99)}]}))
+})
+test('unknown, absent, inconsistent or denied receipt/readback remains unresolved with no automatic mutation retry',()=>{
+ const missing={...query,kind:'not_found',currentRevision:0,draftId:null,receipt:null}
+ const busy={...query,kind:'unknown',reason:'visit_busy',currentRevision:null,draftId:null,receipt:null}
+ for(const invalid of [null,missing,busy,{...busy,reason:'receipt_unverified'},{...busy,currentRevision:1},{...raw,currentRevision:0},{...raw,currentRevision:1.5},{...raw,receipt:{...receipt,revision:2}},{...raw,accountId:id(99)}]){
+  assert.deepEqual(observeWithoutRetry(invalid,page),{kind:'unresolved',automaticMutationRetry:false})
+ }
+ for(const invalid of [{kind:'denied'},{kind:'unavailable'},null,{...page,items:[]},{...page,items:[{...draft,revision:0}]}]){
+  assert.deepEqual(observeWithoutRetry(raw,invalid),{kind:'unresolved',automaticMutationRetry:false})
+ }
+})
 test('clinical discovery is historical, never exact unidentified submission',()=>{
  const discover={...query,requestId:null}
  assert.equal(validateClinicalReceipt({...raw,requestId:null},discover).kind,'committed')
@@ -164,18 +223,62 @@ test('late response payload valid in original scope but rejected under changed a
  for(const field of ['accountId','branchId','petId','ownerId'])assert.throws(()=>validateChartPage(page,{...chartQuery,[field]:id(99)}))
  assert.deepEqual(validateChartPage({kind:'denied'},chartQuery),{kind:'denied'})
 })
-test('offline deferred response oracle requires abort or generation change before release',async()=>{
- // Illustrative scheduling oracle, not execution of React hooks or server delay.
- let release,version=1,rendered=null
+// Deliberately test each predicate alone. This models scheduling only, not
+// the actual React lifecycle, transport cancellation, DOM or confidentiality.
+function deferredOracle(){
+ let release,reject,version=1
  const controller=new AbortController(),captured=version
- const held=new Promise(r=>{release=r})
+ const state={view:{kind:'current-context'},denials:0}
+ const held=new Promise((r,j)=>{release=r;reject=j})
+ const stale=()=>controller.signal.aborted||captured!==version
+ const apply=parsed=>{
+  state.view=parsed
+  if(parsed.kind==='denied')state.denials++
+  return 'applied'
+ }
  const task=held.then(payload=>{
-  if(controller.signal.aborted||captured!==version)return 'discarded'
-  rendered=validateChartPage(payload,chartQuery)
-  return 'rendered'
+  if(stale())return 'discarded'
+  return apply(validateChartPage(payload,chartQuery))
+ },error=>{
+  if(stale())return 'discarded'
+  return apply({kind:classifyChartError(error)})
+ }).catch(()=>{
+  if(stale())return 'discarded'
+  return apply({kind:'error'})
  })
- controller.abort();version++;release(page)
- assert.equal(await task,'discarded');assert.equal(rendered,null)
- const live=Promise.resolve(page).then(p=>validateChartPage(p,chartQuery))
- assert.equal((await live).kind,'ok')
+ return {state,task,release,reject,abort:()=>controller.abort(),advance:()=>version++,controls:()=>({aborted:controller.signal.aborted,version,captured})}
+}
+async function staleControl(control,settlement){
+ const o=deferredOracle()
+ o[control]()
+ assert.deepEqual(o.controls(),{aborted:control==='abort',version:control==='advance'?2:1,captured:1})
+ const current=o.state.view
+ if(settlement==='success')o.release(page)
+ else if(settlement==='denial')o.release({kind:'denied'})
+ else if(settlement==='malformed')o.release({...page,accountId:id(99)})
+ else o.reject(Object.assign(Error('Synthetic denied read'),{code:'42501'}))
+ assert.equal(await o.task,'discarded')
+ assert.equal(o.state.view,current)
+ assert.equal(o.state.denials,0)
+}
+test('offline abort-only suppresses stale successful response with unchanged generation',async()=>staleControl('abort','success'))
+test('offline generation-only suppresses stale successful response without abort',async()=>staleControl('advance','success'))
+test('offline abort-only suppresses stale rejected error, denial and malformed response',async()=>{
+ for(const outcome of ['error','denial','malformed'])await staleControl('abort',outcome)
+})
+test('offline generation-only suppresses stale rejected error, denial and malformed response',async()=>{
+ for(const outcome of ['error','denial','malformed'])await staleControl('advance',outcome)
+})
+test('offline live controls without abort or generation change apply success and error/denial',async()=>{
+ for(const outcome of ['success','error','denial','malformed']){
+  const o=deferredOracle()
+  assert.deepEqual(o.controls(),{aborted:false,version:1,captured:1})
+  if(outcome==='success')o.release(page)
+  else if(outcome==='denial')o.release({kind:'denied'})
+  else if(outcome==='malformed')o.release({...page,accountId:id(99)})
+  else o.reject(Object.assign(Error('Synthetic denied read'),{code:'42501'}))
+  assert.equal(await o.task,'applied')
+  assert.equal(o.state.view.kind,outcome==='success'?'ok':outcome==='malformed'?'error':'denied')
+  assert.equal(o.state.denials,['error','denial'].includes(outcome)?1:0)
+ }
 })
