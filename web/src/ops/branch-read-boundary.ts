@@ -11,7 +11,7 @@ export class OpsDataFailure extends Error {
 }
 function dataFailure(error: unknown, status?: number): never {
   const e=error && typeof error==='object' ? error : {}
-  const kind=classifyOpsError({...e,message:error instanceof Error?error.message:('message' in e?e.message:''),status:status??('status' in e?e.status:undefined)})
+  const kind=classifyOpsError({...e,message:error instanceof Error?error.message:('message' in e?e.message:''),status:'status' in e&&[401,403,'401','403'].includes(e.status as number|string)?e.status:status??('status' in e?e.status:undefined)})
   if(kind==='denied')throw Object.assign(Error('Branch access not authorized'),{code:'42501'})
   throw new OpsDataFailure(kind)
 }

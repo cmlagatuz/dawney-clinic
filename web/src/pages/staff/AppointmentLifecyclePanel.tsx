@@ -12,6 +12,11 @@ type Read={status:'loading'}|{status:'blocked';kind:AppointmentFailure|'stale'}|
  {status:'ready';detail:AppointmentDetail;encounter:'yes'|'no'|'unavailable'|'checking'}
 export type AppointmentTicket={action:AppointmentAction;detail:AppointmentDetail;requestId:string}
 const severe=new Set<AppointmentAction>(['decline','no_show','cancel','complete'])
+// Shared ASTRA authorization rejections are different from an ordinary
+// detail or mutation transport failure. Unknown closed-code shapes fail shut.
+const authorizationRejected=(error:unknown)=>transitionError(error)==='denied'||
+ (error!==null&&typeof error==='object'&&('code' in error&&['STAFF_READ_TRANSIENT','STAFF_READ_UNVERIFIED'].includes(String(error.code))||
+  'status' in error&&[401,403,'401','403'].includes(error.status as number|string)))
 const messages:Record<AppointmentFailure|'stale',string>={
  denied:'Staff access or session is no longer authorized. Appointment details have been cleared.',
  conflict:'Another change won the revision check. Re-read the latest appointment before taking action.',
@@ -22,16 +27,16 @@ const messages:Record<AppointmentFailure|'stale',string>={
  unverified:'The server response or subsequent readback could not be verified. No success is claimed.',
  stale:'Appointment status changed while this view was open. Refresh the verified branch queue.'
 }
-export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,setTicket,onRefresh,onDenied}:{
+export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,setTicket,onRefresh,onAuthorizationFailure}:{
  row:OpsRow|null;role:OpsRole|null;branchId:string;accountId:string;
  ticket:AppointmentTicket|null;setTicket:Dispatch<SetStateAction<AppointmentTicket|null>>;
- onRefresh:()=>void;onDenied:()=>void
+ onRefresh:()=>void;onAuthorizationFailure:(error:unknown)=>void
 }){
  const {user}=useAuth()
  const authRef=useRef(user);authRef.current=user
  const port=useMemo(()=>authRef.current?.id===accountId
    ?createAppointmentLifecyclePort(authRef.current,branchId):null,[accountId,branchId])
- const callbacks=useRef({onRefresh,onDenied});callbacks.current={onRefresh,onDenied}
+ const callbacks=useRef({onRefresh,onAuthorizationFailure});callbacks.current={onRefresh,onAuthorizationFailure}
  const mounted=useRef(false), seq=useRef(0),busyRef=useRef(false),ticketRef=useRef<AppointmentTicket|null>(ticket)
  const [read,setRead]=useState<Read>({status:'loading'})
  ticketRef.current=ticket
@@ -61,7 +66,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
       if(current===seq.current&&mounted.current)setRead({status:'ready',detail:d,encounter:linked?'yes':'no'})
      }catch(err){
       if(current!==seq.current||!mounted.current)return
-      if(transitionError(err)==='denied'){setRead({status:'blocked',kind:'denied'});callbacks.current.onDenied()}
+      if(authorizationRejected(err)){setRead({status:'blocked',kind:transitionError(err)});callbacks.current.onAuthorizationFailure(err)}
       else setRead({status:'ready',detail:d,encounter:'unavailable'})
      }
     }
@@ -69,7 +74,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
     if(current!==seq.current||!mounted.current)return
     const kind=transitionError(err)
     setRead({status:'blocked',kind})
-    if(kind==='denied')callbacks.current.onDenied()
+    if(authorizationRejected(err))callbacks.current.onAuthorizationFailure(err)
    }
   })()
   return()=>{seq.current++}
@@ -108,7 +113,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
    const kind=transitionError(err)
    if(kind==='denied'){
     clearTicket();setRead({status:'blocked',kind:'denied'})
-    setNotice({tone:'danger',message:messages.denied});callbacks.current.onDenied()
+    setNotice({tone:'danger',message:messages.denied});callbacks.current.onAuthorizationFailure(err)
    }else if(kind==='conflict'||kind==='policy'||kind==='nonce'){
     clearTicket()
     setRead({status:'blocked',kind})
@@ -117,7 +122,8 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
    }else{
     // ACK may have been committed. Keep the *same* payload+nonce for an explicit retry.
     setNotice({tone:'danger',message:messages[kind]+' Retry only the same request, or check the server outcome.'})
-    callbacks.current.onRefresh()
+    if(authorizationRejected(err))callbacks.current.onAuthorizationFailure(err)
+    else callbacks.current.onRefresh()
    }
   }finally{
    busyRef.current=false

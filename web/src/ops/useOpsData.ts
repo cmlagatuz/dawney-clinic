@@ -117,10 +117,11 @@ export function useOpsData(port: OpsReadPort | null, accountId:string, date: str
     }
     return()=>{live=false}
   },[ok,port,accountId,weekMode,weekKey,nonce])
+  const invalidate=(error:unknown)=>fail(generation.current,error)
   const reload=useCallback(()=>{
     generation.current++;token.current++
     setDay(loadingDay);setCounts(loadingCounts);setWeek({})
     setNonce(n=>n+1)
   },[])
-  return {session,day:ok?day:loadingDay,counts:ok?counts:loadingCounts,week:ok?week:{},reload}
+  return {session,day:ok?day:loadingDay,counts:ok?counts:loadingCounts,week:ok?week:{},reload,invalidate}
 }

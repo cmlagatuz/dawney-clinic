@@ -260,11 +260,11 @@ test('CLOUD Operations whole-generation week invalidation rejects unknown author
  await wait(b,'!!document.querySelector(".ops-week .ops-mini")')
  await set(b,'hold',true);await refresh(b)
  const held=await pending(b,9)
- const counts=held.find(h=>h.kind==='counts'),matching=held.find(h=>h.kind==='queue'&&h.from.startsWith('2026-11-20'))
- assert.ok(counts&&matching)
- await release(b,matching)
+ const counts=held.find(h=>h.kind==='counts'),matching=held.filter(h=>h.kind==='queue'&&h.from.startsWith('2026-11-20'))
+ assert.ok(counts&&matching.length===2)
+ for(const h of matching)await release(b,h)
  await wait(b,'!!document.querySelector(".ops-week .ops-mini")')
- const next=held.find(h=>h.kind==='queue'&&h.id!==matching.id)
+ const next=held.find(h=>h.kind==='queue'&&!matching.some(m=>m.id===h.id))
  await closed(b,'error','UNKNOWN_AUTH_RESULT');await release(b,next)
  await wait(b,unverified);await noPrivate(b)
  await all(b)
@@ -311,7 +311,7 @@ test('CLOUD Operations actual SDK Auth and membership failures before and after 
    await set(b,'fault','none');await set(b,'hold',false)
    await retry(b);await recovered(b,'Administrator')
   }else if(!transport&&fault.endsWith(':42501')){
-   assert.notEqual(await b.value(branch),uuid(1))
+   await wait(b,branch+'!=='+q(uuid(1)))
   }
   await all(b);await noWrites(b)
  }
