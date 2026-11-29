@@ -252,7 +252,10 @@ test('staff-read actual SDK fetch adapter returns Auth and membership failures s
  await assert.rejects(verify(),safeFailure('network'));assert.deepEqual(calls,['/auth/v1/user'])
  authMode='denied';await assert.rejects(verify(),safeFailure('denied'))
  authMode='ok';memberMode='network';calls.length=0
- await assert.rejects(verify(),safeFailure('network'));assert.deepEqual(calls,['/auth/v1/user','/rest/v1/staff_memberships'])
+ await assert.rejects(verify(),safeFailure('network'))
+ // The pinned PostgREST SDK retries its scoped idempotent GET three times
+ // (observed actual run 46299199317). No adapter retry or cached grant.
+ assert.deepEqual(calls,['/auth/v1/user',...Array(4).fill('/rest/v1/staff_memberships')])
  memberMode='denied';await assert.rejects(verify(),safeFailure('denied','Clinic staff access is not approved'))
  memberMode='ok';active=false;await assert.rejects(verify(),safeFailure('denied','Clinic staff access is not approved'))
  active=true;actor=USER_B;calls.length=0
