@@ -1,0 +1,23 @@
+name: CLOUD optional acceptance offline prototypes (no runtime)
+on:
+  pull_request:
+    paths:
+      - 'tests/cloud-optional-acceptance/**'
+      - '.github/workflows/cloud-optional-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  offline-only:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/cloud/optional-acceptance-offline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact pinned pure source predicates and synthetic offline oracles (no browser or runtime)
+        run: node --test tests/cloud-optional-acceptance/optional.test.mjs
