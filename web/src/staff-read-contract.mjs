@@ -19,7 +19,7 @@ const networkMessages=new Set(['failed to fetch','typeerror: failed to fetch',
 const objectRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 function readError(kind,denialMessage='Verified staff session required'){
  const code=kind==='network'?'STAFF_READ_TRANSIENT':kind==='denied'?'42501':'STAFF_READ_UNVERIFIED'
- const message=kind==='network'?'Staff authorization network request failed; retry required':
+ const message=kind==='network'?'Staff authorization network request failed; please retry':
    kind==='denied'?denialMessage:'Staff authorization could not be verified'
  return Object.assign(Error(message),{kind,code})
 }

@@ -149,7 +149,7 @@ test('unknown, malformed or denied counts fail closed, not zero',async()=>{
 
 const safeFailure=(kind,denial='Verified staff session required')=>error=>{
  const code={network:'STAFF_READ_TRANSIENT',denied:'42501',error:'STAFF_READ_UNVERIFIED'}[kind]
- const message={network:'Staff authorization network request failed; retry required',denied:denial,error:'Staff authorization could not be verified'}[kind]
+ const message={network:'Staff authorization network request failed; please retry',denied:denial,error:'Staff authorization could not be verified'}[kind]
  assert.ok(error instanceof Error);assert.equal(error.kind,kind);assert.equal(error.code,code)
  assert.equal(error.message,message);assert.equal(error.cause,undefined)
  assert.deepEqual(Object.keys(error).sort(),['code','kind'])
