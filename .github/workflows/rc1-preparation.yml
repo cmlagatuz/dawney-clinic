@@ -31,8 +31,16 @@ jobs:
       - name: Exact reviewed paths and frozen migration/frontend manifests
         shell: bash
         run: |
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-sixth-release-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_sixth_candidate_gate.py verify
+            tmp="$(mktemp -d)"
+            trap 'git worktree remove --force "$tmp/rc2" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+            git worktree add --detach "$tmp/rc2" 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+            (cd "$tmp/rc2"; EXPECTED_HEAD_SHA="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b" bash scripts/ci/rc2_backend_source_guard.sh; bash scripts/ci/rc2_backend_source_guard_test.sh)
+          else
           EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
-          bash scripts/ci/rc2_backend_source_guard_test.sh
+            bash scripts/ci/rc2_backend_source_guard_test.sh
+          fi
           bash scripts/ci/rc2_frozen_checks.sh rc2-ci-integrity
           bash scripts/ci/rc2_frozen_checks.sh rc2-ci-integrity-negative
           bash scripts/ci/rc2_frozen_checks.sh rc2-combined

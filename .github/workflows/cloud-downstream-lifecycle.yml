@@ -1,0 +1,40 @@
+name: CLOUD downstream lifecycle harness checks (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'web/tests/connected/**'
+      - '.github/workflows/cloud-downstream-lifecycle.yml'
+permissions:
+  contents: read
+jobs:
+  downstream:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/cloud/rc2-downstream-lifecycle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Offline harness checks (no runtime)
+        run: |
+          node --check web/tests/connected/run.mjs
+          node --test web/tests/connected/runtime-guard.test.mjs web/tests/connected/downstream-actions.test.mjs
+          set +e
+          node web/tests/connected/run.mjs
+          code=$?
+          test "$code" -eq 2
+      - name: Locked existing dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Actual React Chromium routes, synthetic fixture transport only
+        working-directory: web
+        run: node --test tests/connected/downstream-actions.browser.mjs tests/staff-appointment-lifecycle.browser.test.mjs
+      - name: TypeScript and production build
+        working-directory: web
+        run: npm run build

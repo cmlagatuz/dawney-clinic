@@ -1,0 +1,39 @@
+name: Sixth combined browser candidate (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/rc2-sixth-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-sixth-combined-20261129'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact offline harness and checkpoint regressions
+        run: |
+          set -euo pipefail
+          node --check web/tests/connected/run.mjs
+          node --test web/tests/connected/runtime-guard.test.mjs web/tests/connected/downstream-actions.test.mjs web/tests/connected/pending-checkpoint.test.mjs
+          set +e
+          node web/tests/connected/run.mjs
+          code=$?
+          test "$code" -eq 2
+      - name: Locked existing dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Real Chromium synthetic lifecycle and staff fixtures
+        working-directory: web
+        run: node --test tests/connected/downstream-actions.browser.mjs tests/staff-appointment-lifecycle.browser.test.mjs tests/staff-access-confirmation.browser.test.mjs
+      - name: Build
+        working-directory: web
+        run: npm run build

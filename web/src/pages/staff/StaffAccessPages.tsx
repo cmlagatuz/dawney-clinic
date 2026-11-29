@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import type {User} from '@supabase/supabase-js'
 import {Link} from 'react-router'
 import {useAuth} from '../../hooks/AuthProvider'
@@ -27,6 +27,8 @@ export function StaffManagementPage(){const {user}=useAuth()
  return user?<ManagementAccount key={user.id} user={user}/>:<p role="alert">A verified administrator account is required.</p>
 }
 
+const pendingApplicant=(status:MyStaffAccess|null)=>status?.state==='pending'&&status.role===null&&status.branches.length===0
+
 /** Only the server's own-status reader can say "Pending Approval"; a signup option cannot. */
 function StaffAccessAccount({user}:{user:User}){
  const port=useMemo(()=>createOperationalPort(user),[user.id])
@@ -38,18 +40,32 @@ function StaffAccessAccount({user}:{user:User}){
  const [busy,setBusy]=useState(false)
  const [uncertain,setUncertain]=useState<{branchId:string;note:string|null}|null>(null)
  const [notice,setNotice]=useState('')
+ // This acknowledgement belongs only to the keyed, currently verified account.
+ // It is never a role or permission. Hide it while the independent status is
+ // loading, and discard it permanently on a failed or changed readback.
+ const [confirmedRequest,setConfirmedRequest]=useState(false)
  const alive=useRef(true)
+ const readVersion=useRef(0)
+ const submitting=useRef(false)
+ const deferredFocus=useRef(false)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
+ const refresh=useCallback(()=>{
+  ++readVersion.current
+  setNotice('');setState({kind:'loading'});setAttempt(n=>n+1)
+ },[])
  useEffect(()=>{
   let active=true
+  const version=++readVersion.current
+  const current=()=>active&&alive.current&&version===readVersion.current
   setState({kind:'loading'});setNotice('')
   const run=async()=>{
    if(!operationalFlags.staff){
+    setConfirmedRequest(false)
     try{
      const branches=await verifiedStaffNavigationBranches(user)
-     if(active)setState({kind:'ready',status:null,branches,catalog:[]})
+     if(current())setState({kind:'ready',status:null,branches,catalog:[]})
     }catch(error){
-     if(active)setState(classifyOpsError(error)==='denied'?{kind:'ready',status:null,branches:[],catalog:[]}:{kind:'failed',message:explain(error)})
+     if(current())setState(classifyOpsError(error)==='denied'?{kind:'ready',status:null,branches:[],catalog:[]}:{kind:'failed',message:explain(error)})
     }
     return
    }
@@ -57,6 +73,8 @@ function StaffAccessAccount({user}:{user:User}){
     const [status,raw]=await Promise.all([port.my(),listClinicBranches()])
     const catalog=raw.map((b:{id:string;display_name:string})=>({id:b.id,display_name:b.display_name}))
     let branches:OpsBranch[]=[]
+    if(status.state==='pending'&&!pendingApplicant(status))
+     throw Object.assign(Error('Pending applicant conflicts with active role'),{code:'42501'})
     // A first administrator can be provisioned by a trusted bootstrap, with
     // a live role+branch but no self-service application (state=none).
     if(status.role!=='accountant'&&status.branches.length){
@@ -67,47 +85,62 @@ function StaffAccessAccount({user}:{user:User}){
        branches.some(b=>!status.branches.includes(b.id)))
       throw Object.assign(Error('Active branch mismatch'),{code:'42501'})
     }
-    if(active){
+    if(current()){
+     if(!pendingApplicant(status))setConfirmedRequest(false)
      setState({kind:'ready',status,branches,catalog})
      setBranchId(old=>catalog.some(b=>b.id===old)?old:'')
     }
    }catch(error){
-    if(active)setState({kind:'failed',message:explain(error)})
+    if(current()){setConfirmedRequest(false);setState({kind:'failed',message:explain(error)})}
    }
   }
   void run()
-  const onFocus=()=>setAttempt(n=>n+1)
+  const onFocus=()=>{
+   // Do not race the acknowledgement/own-status transaction with a focus read.
+   if(submitting.current){deferredFocus.current=true;return}
+   refresh()
+  }
   window.addEventListener('focus',onFocus)
   return()=>{active=false;window.removeEventListener('focus',onFocus)}
- },[user.id,attempt,port])
- const refresh=()=>{setNotice('');setState({kind:'loading'});setAttempt(n=>n+1)}
+ },[user.id,attempt,port,refresh])
  const status=state.kind==='ready'?state.status:null
  const hasActive=state.kind==='ready'&&state.branches.length>0
- const canRequest=operationalFlags.staff&&state.kind==='ready'&&!hasActive&&status?.role===null&&status?.state!=='pending'&&
-   status?.state!=='approved'&&status?.state!=='revoked'&&Boolean(branchId)&&!busy
+ const canApply=operationalFlags.staff&&state.kind==='ready'&&!hasActive&&status?.role===null&&status.branches.length===0&&
+   status.state!=='approved'&&status.state!=='revoked'&&!busy
+ const canRequest=canApply&&status?.state!=='pending'&&Boolean(branchId)&&!uncertain
+ const canRetry=canApply&&!!uncertain
  async function submit(){
-  if(!canRequest&&!uncertain)return
+  if(submitting.current||(!canRequest&&!canRetry))return
   const payload=uncertain??{branchId,note:note.trim()||null}
-  if(!state||busy)return
-  setBusy(true);setNotice('')
+  submitting.current=true
+  ++readVersion.current
+  setBusy(true);setNotice('');setConfirmedRequest(false)
+  let recheck=false
   try{
    const ack=await port.request(payload.branchId,payload.note)
+   if(!alive.current)return
    if(ack.state!=='pending'||ack.branchId!==payload.branchId)throw Error('Staff request reply mismatch')
    const confirmed=await port.my()
-   if(confirmed.state!=='pending')throw Error('Staff request not confirmed by status readback')
    if(!alive.current)return
+   if(!pendingApplicant(confirmed))throw Error('Staff request not confirmed by unprivileged pending status readback')
    setUncertain(null)
-   setNotice('Pending Approval — confirmed by the staff access server.')
-   refresh()
+   setConfirmedRequest(true)
+   recheck=true
   }catch(error){
    if(!alive.current)return
    const info=operationalError(error)
    // A timeout/invalid response after write can already mean a persisted request.
    // Keep EXACT branch and note for retry, not a new self-request or different branch.
    if(info.kind==='uncertain'||info.kind==='unavailable')setUncertain(payload)
-   setNotice(info.text)
-   if(info.kind==='denied')refresh()
-  }finally{if(alive.current)setBusy(false)}
+   setConfirmedRequest(false);setNotice(info.text)
+   if(info.kind==='denied')recheck=true
+  }finally{
+   submitting.current=false
+   if(alive.current){
+    setBusy(false)
+    if(recheck||deferredFocus.current){deferredFocus.current=false;refresh()}
+   }
+  }
  }
  return <section className="page operator" aria-labelledby="staff-approval-heading">
   <PageHeading id="staff-approval-heading" eyebrow="Verified account · clinic identity" title="Staff access">
@@ -161,10 +194,12 @@ function StaffAccessAccount({user}:{user:User}){
      <button type="button" className="button button-primary" disabled={!canRequest||!!uncertain} onClick={()=>void submit()}>
       {busy?'Submitting…':operationalFlags.staff?'Submit staff access request':'Submit staff access request · unavailable'}
      </button>
-     {uncertain&&<button type="button" className="button button-secondary" disabled={busy} onClick={()=>void submit()}>
+     {uncertain&&<button type="button" className="button button-secondary" disabled={!canRetry} onClick={()=>void submit()}>
       Retry same request</button>}
      <button type="button" className="button button-secondary" disabled={busy} onClick={refresh}>Recheck my approval</button>
     </div>
+    {confirmedRequest&&pendingApplicant(status)&&!hasActive&&
+     <p className="operator-summary" role="status">Pending Approval — confirmed by the staff access server.</p>}
     {notice&&<p className="operator-summary" role={uncertain?'alert':'status'}>{notice}</p>}
     {!operationalFlags.staff&&<p className="operator-muted" role="status">Pending Approval is displayed only after an actual server-acknowledged request. No request was sent.</p>}
    </section>
