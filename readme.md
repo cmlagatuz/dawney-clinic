@@ -1,5 +1,15 @@
 # Dawney Veterinary Clinic
 
+## PM checkpoint — 29 November 2026, fifth isolated execution
+
+- [SOL final Phase B](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251330976): combined provenance, runtime security, mandatory nonproduction release gates and scoped evidence confidentiality PASS; exact runtime `91a8231e463bd89c6870867d420a67bad05b919e`, combined `b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7`, release PR148 `c603861f298828049d7a2b2150fd4e81fd9bb453`.
+- [ASTRA operator dossier](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251332831) accepted preparation only; staging history gap #12–23, production #7–23, independent physical parity/managed recovery/operator authorization outstanding.
+- [TERRA hosted acceptance register](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251349052): 34/34 prepared, 0/34 hosted accepted.
+- [CLOUD PR149](https://github.com/cmlagatuz/dawney-clinic/pull/149) `f02be69cb1b0ae7a403dbdb333eeb9142cc00da5`: 17/17 offline tests, 3/3 workflows; four optional scenarios remain blocked, not included in fifth candidate.
+- [PM fifth authorization](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251378341); [actual fifth run](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46230078874/job/141243709762) in progress at checkpoint, terminal admission/persistence NOT VERIFIED. Four prior approvals consumed; no retry or sixth run authorized. Clinical production NO-GO.
+
+---
+
 ## Project Manager milestone register — 29 November 2026, 08:18 Asia/Riyadh
 
 **Current target: 30 November 2026. Clinic-live NO-GO.** The original December 3 target and older checkpoint text below are historical. This documentation-only draft is not release authorization.
