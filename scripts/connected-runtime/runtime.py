@@ -20,7 +20,9 @@ import tempfile
 import urllib.request
 import time
 from zoneinfo import ZoneInfo
-from receipts import Collector, authorize, execute, diagnostic, GateRefusal, host_reader, credential_isolation
+from receipts import Collector, host_reader, credential_isolation, namespace_pids, quiesce, stop_process
+from pending_checkpoint import PendingCheckpoint
+from qualify_pending import qualify_pending
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
@@ -29,29 +31,40 @@ b=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 A="9c71619083f61ecdd208223ed2334ca3fa3801a9"
 # C is the exact combined browser commit bound to future one-use approvals.
-C="b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7"
+C="5ae77432fafb1768cf3cb474e9ad549ea0ac5ed6"
 APPLICATION="4c74f802fd98be74f7ba49610ae8607359d0630e"
 HARNESS="72302fe01cef65f6137d90d7b9b1903c0fd97997"
 APPLICATION_WEB="729b827c5ce8048386482df3f34185712dc76946"
-COMBINED_WEB="3ec309cae3960a02dd4023c1ac1934d5dfa8cc09"
-COMBINED_TREE="d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f"
+COMBINED_WEB="86e3769d12ad36a541bf0bcaf9ed35c99d7e2a7e"
+COMBINED_TREE="8899cceb2bda3145e7ab4047d46ef4903bab477b"
 CANDIDATE_ROWS={
     ".github/workflows/cloud-booking-performance.yml":("100644","10e586de4215d55eee72135f6cc2164fb0fbbed6"),
     ".github/workflows/cloud-connected-harness.yml":("100644","1b3fbc765dd1c78bdb87b68814c1f61006e7fdff"),
+    ".github/workflows/cloud-downstream-lifecycle.yml":("100644","1cecbbbb73fca03a4df98578dca8f0908096839c"),
+    ".github/workflows/cloud-staff-confirmation.yml":("100644","20ba9ce372895245972ca8bb3732a31a5b1863b7"),
+    ".github/workflows/rc2-sixth-browser.yml":("100644","044f53f6e45523d9641295597e3edb9c7bb509aa"),
     "web/src/booking-contract.d.mts":("100644","ecd160297195031c094976d586716978c935b36a"),
     "web/src/booking-contract.mjs":("100644","cfa848b29d9f8b52f8023cf8e53eb54334d9226f"),
+    "web/src/pages/staff/StaffAccessPages.tsx":("100644","de6945409fa8d465bcee25ba2b3987214120f02a"),
     "web/src/public-site/slots.mjs":("100644","1fd5a9ca1f6d30c4af13f4b722d4a316fe4e5366"),
     "web/tests/booking-performance-route.browser.mjs":("100644","6b089226f4f182f2856572c6d8af6e3c1d45c230"),
     "web/tests/booking-performance.browser.mjs":("100644","c0471472c7cfcf4523029b5355d8c5b4998f83c6"),
     "web/tests/booking-performance.test.mjs":("100644","e7f8b78bcdccf4e93fa91ec48a707e5269b8aec3"),
-    "web/tests/connected/README.md":("100644","6d36a553fcca9198352a0691204b13a6158e48c8"),
+    "web/tests/connected/README.md":("100644","525dc9b2933e2992876f8aefd5ae9b709cdadd3f"),
     "web/tests/connected/booking-performance.browser.mjs":("100644","b6b3a0b8f48b20841dc6fd8184ad9979075a8c01"),
     "web/tests/connected/case-diagnostics.mjs":("100644","a00f6e9f4c5ece1d105c035cd89e8da43ad42660"),
+    "web/tests/connected/downstream-actions.browser.mjs":("100644","40cc476c8ef78ac85b704743501746b6d0986434"),
+    "web/tests/connected/downstream-actions.mjs":("100644","7fe58fc0626c98fb7aece868396be87254761925"),
+    "web/tests/connected/downstream-actions.test.mjs":("100644","86c456ef8f321b7caca09ed3d222998f77510cfd"),
+    "web/tests/connected/pending-checkpoint.mjs":("100644","c6fc984d7539977544a9ed891ebcab9830369b96"),
+    "web/tests/connected/pending-checkpoint.test.mjs":("100644","567a51bd8c16bd71c7042108edcc9b2b8e208418"),
     "web/tests/connected/public-diagnostics.mjs":("100644","3c53a119e1bd52125328685278ec2329459c3bad"),
-    "web/tests/connected/run.mjs":("100644","6b7bdceb44667169dbd4ff2a4dfb33bbc3818ba2"),
-    "web/tests/connected/runtime-guard.mjs":("100644","65be07355a36f86aadba0e4592ba0ef64cd456cd"),
+    "web/tests/connected/run.mjs":("100644","6cf238080de83f9cdb249147d72867d69e1dd32b"),
+    "web/tests/connected/runtime-guard.mjs":("100644","a88fd3b18789d3d46cc73540b9d99e3ba97c629b"),
     "web/tests/connected/runtime-guard.test.mjs":("100644","6f56a9066a8b764f2fcddccb9021cccc3f6c0371"),
     "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
+    "web/tests/fixtures/staff-confirmation-http.mjs":("100644","e84a0c20e06d0f2f1563949f5d68a52df35ca7b8"),
+    "web/tests/staff-access-confirmation.browser.test.mjs":("100644","4fd7d0ff057e066823d755dffa71cb78210c05ef"),
 }
 H="8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b"
 WEB="f5dc0a98bf82fc75db7a5bf144f23236523505b8"
@@ -636,28 +649,19 @@ def main():
     print("PASS: host API credential removed from inherited env; actual same-UID child cannot open parent environ",flush=True)
     require(git("rev-parse","HEAD")==event["pull_request"]["head"]["sha"],"wrong job checkout")
     head=git("rev-parse","HEAD");attempt=os.environ.get("GITHUB_RUN_ATTEMPT","");run_id=os.environ.get("GITHUB_RUN_ID","")
-    execution_grant=authorize(event,head,C,attempt,run_id,read=read)
-    def recheck():
-        require(execution_grant is not None and git("rev-parse","HEAD")==head,"execution source or grant changed")
-        verify_candidate(cloud)
-        require(authorize(event,head,C,attempt,run_id,previous=execution_grant,read=read)==execution_grant,"execution authority changed")
-    print("CONNECTED_EXECUTION_GATE:", "AUTHORIZED_EXACT_OCCURRENCE" if execution_grant else "PREFLIGHT_ONLY",flush=True)
-    diagnostic_ok=True
-    if not execution_grant and event.get("action")=="synchronize" and attempt=="1":
-        # Only the new ordinary source-sync run: never use a labeled event or
-        # rerun to diagnose. Continue isolated preflight even if host API fails,
-        # but report the overall verification as failed after baseline.
-        try:
-            diagnostic(event,head,C,attempt,run_id,read=read)
-            print("GATE_DIAGNOSTIC_RESULT: PASS; PREFLIGHT ONLY",flush=True)
-        except GateRefusal as exc:
-            diagnostic_ok=False
-            print("GATE_DIAGNOSTIC_RESULT: FAIL",str(exc),flush=True)
-        except Exception:
-            diagnostic_ok=False
-            print("GATE_DIAGNOSTIC_RESULT: FAIL INTERNAL_UNCLASSIFIED; PREFLIGHT ONLY",flush=True)
+    # New draft is structurally incapable of authorizing connected execution.
+    # Historical approval code/occurrences remain untouched in historical PR146.
+    require(event.get("action") in ("opened","synchronize","reopened")
+            and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-20261129"
+            and event["pull_request"]["base"]["sha"]=="cccdf77789ead44184020573257ab26a687853d2"
+            and event["pull_request"]["draft"] is True,"qualification-only PR identity")
+    print("CONNECTED_EXECUTION_GATE: PREFLIGHT_ONLY; EXECUTION_DISABLED",flush=True)
     git("merge-base","--is-ancestor",A,"HEAD")
-    require(set(git("diff","--name-only",A,"HEAD").splitlines())=={"scripts/connected-runtime/runtime.py","scripts/connected-runtime/relay.py","scripts/connected-runtime/probe.mjs",".github/workflows/rc2-connected-runtime.yml","docs/RC2_CONNECTED_RUNTIME.md","scripts/connected-runtime/receipts.py","scripts/connected-runtime/test_receipts.py","scripts/connected-runtime/test_startup.py"},"unexpected verification delta")
+    require(git("merge-base", "cccdf77789ead44184020573257ab26a687853d2", "HEAD")=="cccdf77789ead44184020573257ab26a687853d2","checkpoint parent identity")
+    require(set(git("diff","--name-only","cccdf77789ead44184020573257ab26a687853d2","HEAD").splitlines())=={
+        "scripts/connected-runtime/runtime.py","scripts/connected-runtime/probe.mjs",
+        "scripts/connected-runtime/pending_checkpoint.py","scripts/connected-runtime/qualify_pending.py",
+        ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md"},"unexpected qualification delta")
     for path,tree in (("web",WEB),("supabase","8750a8be478c56acc5b6e9740946138f0b2f39f7"),("scripts/recovery","f105bb506be210707683eb5e4a988383b0ee49ad")):
         require(git("rev-parse","HEAD:"+path)==tree,"frozen tree mismatch "+path)
     require(git("hash-object","scripts/fullstack-synthetic/rehearse.py")=="65a414531e44e8f1cfb85dad418cfeb5fa0a3841","accepted recovery harness changed")
@@ -687,7 +691,7 @@ def main():
             git("worktree","add","--detach",str(cloud),C);checked=True
             verify_candidate(cloud,pristine=True)
             run(["npm","ci","--ignore-scripts","--no-audit","--no-fund"],cwd=cloud/"web",timeout=180)
-            run(["node","--test","web/tests/connected/runtime-guard.test.mjs"],cwd=cloud)
+            run(["node","--test","web/tests/connected/runtime-guard.test.mjs","web/tests/connected/downstream-actions.test.mjs","web/tests/connected/pending-checkpoint.test.mjs"],cwd=cloud)
             mark("exact combined booking candidate checkout, locked deps and offline contract tests")
             archive=work/"cli.tar.gz"
             run(["curl","--fail","--silent","--show-error","--location","--max-time","90","--output",str(archive),"https://github.com/supabase/cli/releases/download/v3.0.0/supabase_3.0.0_linux_amd64.tar.gz"])
@@ -743,16 +747,12 @@ def main():
             require("PASS: exact CLOUD v2 packet and actual catalog/mail freshness" in result,"missing actual packet preflight")
             mark("actual private version 2 packet validated against exact CLOUD guard in same-job runtime")
             print("OPTIONAL_AUTH_LINKS_BLOCKED: OTP-only local template; callback and recovery links unqualified",flush=True)
+            b.stage("actual_private_pending_checkpoint_qualification")
+            qualify_pending(s,packet,b,cloud,work,prefix,isolated_node,host_mail_check)
             b.stage("authoritative_receipt_baseline")
             collector=Collector(s,packet,b)
             collector.prepare()
-            if not execution_grant:
-                print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
-                if not diagnostic_ok:return 1
-            else:
-                print("CONNECTED_RUNTIME_PREFLIGHT_PASS; EXPLICIT_CONNECTED_EXECUTION_AUTHORIZED",flush=True)
-                b.stage("connected_application_and_authoritative_receipts")
-                return execute(s,packet,b,collector,prefix,cloud,work,path,recheck)
+            print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
         finally:
             for p in reversed(procs):
                 if p.poll() is None:p.terminate()

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socket
+import struct
 import time
 import uuid
 
@@ -141,11 +142,13 @@ class PendingCheckpoint:
         self.collector = collector
         self.verified_user = None
         self.attempted = False
+        require(len(os.fsencode(self.path)) <= 107)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             require(not os.path.lexists(self.path))
             self.listener.bind(str(self.path))
             os.chmod(self.path, 0o600)
+            self.identity = self.path.lstat()
             self.listener.listen(1)
             self.listener.setblocking(False)
         except BaseException:
@@ -164,6 +167,8 @@ class PendingCheckpoint:
         deadline = time.monotonic() + TIMEOUT
         try:
             with conn:
+                _, uid, _ = struct.unpack('3i', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
+                require(uid == os.getuid())
                 # Require half-close, a single bounded newline-delimited frame.
                 frame = bytearray()
                 while True:
@@ -186,4 +191,9 @@ class PendingCheckpoint:
 
     def close(self):
         self.listener.close()
-        # The enclosing private TemporaryDirectory owns pathname cleanup.
+        try:
+            current = self.path.lstat()
+            require((current.st_dev,current.st_ino)==(self.identity.st_dev,self.identity.st_ino))
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
