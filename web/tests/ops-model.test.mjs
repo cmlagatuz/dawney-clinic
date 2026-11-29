@@ -83,6 +83,14 @@ test('counts must be real non-negative integers',()=>{
 test('error classification: denial, network, unavailable and generic never leak raw text',()=>{
  for(const m of ['Verified staff session required','Clinic staff access is not approved','Verified staff identity required'])assert.equal(classifyOpsError(Error(m)),'denied',m)
  assert.equal(classifyOpsError({code:'42501',message:'x'}),'denied')
+ // Shared staff-read contract: closed category/code, no dependency on wording.
+ assert.equal(classifyOpsError({kind:'network',code:'STAFF_READ_TRANSIENT',message:'Sanitized'}),'network')
+ assert.equal(classifyOpsError({kind:'error',code:'STAFF_READ_UNVERIFIED',message:'Failed to fetch'}),'error')
+ assert.equal(classifyOpsError({kind:'denied',code:'STAFF_READ_TRANSIENT',message:'Failed to fetch'}),'error')
+ assert.equal(classifyOpsError({kind:'network',code:'STAFF_READ_TRANSIENT',status:403,message:'Failed to fetch'}),'denied')
+ assert.equal(classifyOpsError({kind:'network',code:'42501',message:'Failed to fetch'}),'denied')
+ assert.equal(classifyOpsError({code:'PGRST302',message:'Failed to fetch'}),'denied')
+ assert.equal(classifyOpsError({status:401,message:'Failed to fetch'}),'denied')
  assert.equal(classifyOpsError(TypeError('Failed to fetch')),'network')
  assert.equal(classifyOpsError(Error('Staff read contract not integrated')),'unavailable')
  assert.equal(classifyOpsError(Error('boom secret detail')),'error')
