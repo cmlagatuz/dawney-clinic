@@ -1,5 +1,24 @@
 # Dawney Veterinary Clinic
 
+## Project Manager milestone register — 29 November 2026, 08:18 Asia/Riyadh
+
+**Current target: 30 November 2026. Clinic-live NO-GO.** The original December 3 target and older checkpoint text below are historical. This documentation-only draft is not release authorization.
+
+| Milestone | Exact evidence | Standing |
+| --- | --- | --- |
+| Frozen RC2 | [PR140](https://github.com/cmlagatuz/dawney-clinic/pull/140) `8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b` | 20/20 historical CI; preserved |
+| Isolated full-stack recovery | [PR144](https://github.com/cmlagatuz/dawney-clinic/pull/144) `9c71619083f61ecdd208223ed2334ca3fa3801a9` | Accepted 18-stage synthetic rehearsal; managed hosted restore not verified |
+| Connected owner/patient and attachment acceptance | [Fourth run](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46187138681/job/141109458885) | 4/24 eligible passes, 1 fail, 19 not run, 4 blocked across 28 report rows; owner/patient and private attachment bytes/isolation verified in isolated scope; booking remains open |
+| Booking responsiveness | [PR147](https://github.com/cmlagatuz/dawney-clinic/pull/147) `4c74f802fd98be74f7ba49610ae8607359d0630e` | Actual full-policy generation 194770ms to 1062ms across separate CI runners; same 25380-slot digest; SOL/TERRA scoped acceptance |
+| Integrated browser candidate | [Combined commit](https://github.com/cmlagatuz/dawney-clinic/commit/b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7) | Exact accepted application/harness plus identity adjustments; TERRA integrated functional PASS |
+| Runtime qualification | [PR146](https://github.com/cmlagatuz/dawney-clinic/pull/146) `91a8231e463bd89c6870867d420a67bad05b919e` | [42 tests and actual 23-migration isolated runtime PASS](https://github.com/cmlagatuz/dawney-clinic/actions/runs/46198847041/job/141146173597); preflight only; SOL Phase B pending |
+| Nonproduction release reconciliation | [PR148](https://github.com/cmlagatuz/dawney-clinic/pull/148) `c603861f298828049d7a2b2150fd4e81fd9bb453` | 8 workflows successful, 2 branch-specific skipped; strict candidate provenance and 314+4 tests reconciled, 318/318 frontend; preview bot success only |
+| Hosted readiness | Both existing projects healthy; staging 11/23 and production 6/23 migration histories | Physical parity, managed recovery, hosted UAT and owner GO outstanding; strict operator preflight still refuses unapproved delta |
+
+[Current PM directive](https://github.com/cmlagatuz/dawney-clinic/issues/63#issuecomment-7251199341). Fifth connected occurrence NOT RUN pending SOL Phase B and separate fresh PM authorization. No production changes, merge, paid resources or recurring automation authorized.
+
+---
+
 ## Project Manager milestone register — 26 November 2026
 
 **Release verdict: accepted RC1 source and bounded preview; clinic-live NO-GO.** The December 3 target remains unchanged. This documentation-only update does not promote source or authorize deployment.
