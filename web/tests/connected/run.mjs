@@ -13,6 +13,7 @@ import {BACKEND,RC2,WEB,flags,validatePacket,verifyLocalBackend,verifySource,out
 import {withChromium} from '../../../scripts/browser/cdp.mjs'
 import {setExplicitTheme} from './public-diagnostics.mjs'
 import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './case-diagnostics.mjs'
+import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -381,15 +382,13 @@ try{
   mark('booking-service-select')
   await fillBookingSelect(u,u.field('Service',form),p.serviceId,'booking-service',activeDiagnostic.step)
   // Fixture contract requires exactly one approved resource for this service.
-  mark('booking-date-select')
-  await u.wait('!!('+u.field('Date',form)+')&&('+u.field('Date',form)+').options.length>1')
-  bookDay=await u.b.value('Array.from(('+u.field('Date',form)+').options).find(o=>o.value&&!o.disabled).value')
-  mark('booking-slot-select')
-  await u.fill('Date',bookDay,form);await u.wait('!!document.querySelector("input[name=slot]:not(:disabled)")')
-  bookingStart=await u.b.value('document.querySelector("input[name=slot]:not(:disabled)").value')
+  const selected=await selectFutureBooking(u,form,{dateReady:()=>mark('booking-date-select'),slotReady:()=>mark('booking-slot-select')})
+  bookDay=selected.day;bookingStart=selected.start
   mark('booking-concern')
-  await u.clickSel('input[name=slot]:not(:disabled)');await u.fill('Reason for visit',concern,form)
+  await u.fill('Reason for visit',concern,form)
   mark('booking-submit')
+  await assertFutureBooking(u,bookDay,bookingStart)
+  assert.equal(await u.b.value('document.querySelector('+q(form+' input[name=slot]:checked')+')?.value'),bookingStart)
   await u.clickExpr('document.querySelector('+q(form+' button[type=submit],'+form+' button.button-primary')+')')
   mark('booking-receipt')
   await u.has('Request received');await u.go('/app/appointments')
@@ -487,8 +486,9 @@ try{
   mark('requested-visit-row')
   const row=await u.exactRow('.ops-visit',concern)
   mark('appointment-confirm')
-  await u.clickExpr(row+'.querySelector("button[aria-label]")');await u.click('Confirm request','.appointment-lifecycle');await u.click('Apply Confirm request','.appointment-lifecycle')
-  mark('appointment-confirm-receipt')
+  await assertFutureBooking(u,bookDay,bookingStart)
+  await u.clickExpr(row+'.querySelector("button[aria-label]")')
+  await performLifecycleAction(u,'confirm','Requested','Confirmed',{receiptReady:()=>mark('appointment-confirm-receipt')})
   await u.wait('Array.from(document.querySelectorAll(".ops-visit")).some(e=>e.innerText.includes('+q(concern)+')&&e.innerText.toLowerCase().includes("confirmed"))')
   mark('confirmed-visit-readback')
   await u.go('/app/ops');await ops(u,bookDay);const saved=await u.exactRow('.ops-visit',concern)
@@ -711,7 +711,7 @@ try{
   mark('communications-context')
   await u.go('/app/communications');await u.has('Messaging unavailable')
   mark('communications-write-denial')
-  assert.equal(await u.b.value('Array.from(document.querySelectorAll("button")).filter(e=>/Send message|Schedule reminder/.test(e.textContent)).every(e=>e.disabled)'),true)
+  await assertCommunicationsDisabled(u)
   await u.shot('communications-unavailable')
  }))
 
@@ -819,11 +819,11 @@ try{
   // Time-dependent rows must be independently seeded by ASTRA. Never change
   // the application clock or pretend a future appointment can be checked in.
   for(const [fixture,role,before,action,after] of [
-   ['checkIn','receptionist','Confirmed','Check in','Checked in'],
-   ['noShow','receptionist','Confirmed','Mark no-show','No show'],
-   ['decline','receptionist','Requested','Decline request','Cancelled'],
-   ['cancel','receptionist','Confirmed','Cancel appointment','Cancelled'],
-   ['complete','veterinarian','Checked in','Complete visit','Completed']
+   ['checkIn','receptionist','Confirmed', 'check_in','Checked in'],
+   ['noShow','receptionist','Confirmed', 'no_show','No show'],
+   ['decline','receptionist','Requested', 'decline','Cancelled'],
+   ['cancel','receptionist','Confirmed', 'cancel','Cancelled'],
+   ['complete','veterinarian','Checked in', 'complete','Completed']
   ]){
    const lifecycleStage={checkIn:'check-in',noShow:'no-show',decline:'decline',cancel:'cancel',complete:'complete'}[fixture]
    const v=p.lifecycleVisits[fixture],selector='button[aria-label="Review appointment '+shortRef(v.id)+'"]'
@@ -834,10 +834,9 @@ try{
     const status=await u.b.value('document.querySelector('+q(selector)+').closest(".ops-visit").querySelector(".badge").textContent')
     assert.equal(status,before)
     mark('lifecycle-'+lifecycleStage+'-apply')
-    await u.clickSel(selector);await u.click(action,'.appointment-lifecycle')
-    await u.click('Apply '+action,'.appointment-lifecycle')
+    await u.clickSel(selector)
+    await performLifecycleAction(u,action,before,after,{receiptReady:()=>mark('lifecycle-'+lifecycleStage+'-receipt')})
     // The verified selected detail must show the new status, not only a toast.
-    mark('lifecycle-'+lifecycleStage+'-receipt')
     await u.wait('document.querySelector(".lifecycle-status .badge")?.textContent==='+q(after))
    })
    await browser(async u=>{
