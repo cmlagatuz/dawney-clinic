@@ -1,7 +1,7 @@
-name: Sixth runtime — isolated PREFLIGHT ONLY
+name: Sixth runtime — isolated qualification and one-use admission
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'scripts/connected-runtime/**'
       - '.github/workflows/rc2-sixth-runtime.yml'
@@ -12,7 +12,7 @@ permissions:
   actions: read
 jobs:
   qualify:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'ai/astra/rc2-sixth-runtime-20261129' || github.head_ref == 'ai/astra/rc2-sixth-runtime-final-20261129')
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-sixth-runtime-final-20261129' && github.event.number == 159
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -32,10 +32,10 @@ jobs:
             sudo apt-get install -y --no-install-recommends libnss3-tools
           fi
           command -v google-chrome || command -v chromium
-          python3 -m py_compile scripts/connected-runtime/runtime.py scripts/connected-runtime/relay.py scripts/connected-runtime/receipts.py scripts/connected-runtime/pending_checkpoint.py scripts/connected-runtime/qualify_pending.py
+          python3 -m py_compile scripts/connected-runtime/runtime.py scripts/connected-runtime/relay.py scripts/connected-runtime/receipts.py scripts/connected-runtime/pending_checkpoint.py scripts/connected-runtime/qualify_pending.py scripts/connected-runtime/sixth_admission.py
           python3 -m unittest discover -s scripts/connected-runtime -p 'test_*.py' -v
           node --check scripts/connected-runtime/probe.mjs
-      - name: Actual isolated preflight — connected execution disabled
+      - name: Actual isolated preflight or separately authorized exact occurrence
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: exec python3 -u scripts/connected-runtime/runtime.py

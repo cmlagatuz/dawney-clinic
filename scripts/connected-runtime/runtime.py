@@ -20,7 +20,8 @@ import tempfile
 import urllib.request
 import time
 from zoneinfo import ZoneInfo
-from receipts import Collector, host_reader, credential_isolation, namespace_pids, quiesce, stop_process
+from receipts import Collector, execute, credential_isolation
+from sixth_admission import authorize, host_reader
 from pending_checkpoint import PendingCheckpoint
 from qualify_pending import qualify_pending
 
@@ -649,20 +650,23 @@ def main():
     print("PASS: host API credential removed from inherited env; actual same-UID child cannot open parent environ",flush=True)
     require(git("rev-parse","HEAD")==event["pull_request"]["head"]["sha"],"wrong job checkout")
     head=git("rev-parse","HEAD");attempt=os.environ.get("GITHUB_RUN_ATTEMPT","");run_id=os.environ.get("GITHUB_RUN_ID","")
-    # New draft is structurally incapable of authorizing connected execution.
-    # Historical approval code/occurrences remain untouched in historical PR146.
-    require(event.get("action") in ("opened","synchronize","reopened")
+    require(event.get("action") in ("opened","synchronize","reopened","labeled")
+            and event["number"]==159
+            and event["pull_request"]["id"]==5549764450
             and event["pull_request"]["head"]["ref"]=="ai/astra/rc2-sixth-runtime-final-20261129"
             and event["pull_request"]["base"]["sha"]=="2ece2e05050a800ca19fafc979cabd6e354f1c1e"
-            and event["pull_request"]["draft"] is True,"qualification-only PR identity")
-    print("CONNECTED_EXECUTION_GATE: PREFLIGHT_ONLY; EXECUTION_DISABLED",flush=True)
+            and event["pull_request"]["base"]["ref"]=="ai/astra/rc2-sixth-runtime-20261129"
+            and event["pull_request"]["draft"] is True,"sixth PR identity")
+    grant=authorize(event,head,C,attempt,run_id,read=read)
+    print("CONNECTED_EXECUTION_GATE: "+("AUTHORIZED_EXACT_OCCURRENCE" if grant is not None else "PREFLIGHT_ONLY"),flush=True)
     git("merge-base","--is-ancestor",A,"HEAD")
     require(git("merge-base", "cccdf77789ead44184020573257ab26a687853d2", "HEAD")=="cccdf77789ead44184020573257ab26a687853d2","checkpoint parent identity")
     require(set(git("diff","--name-only","cccdf77789ead44184020573257ab26a687853d2","HEAD").splitlines())=={
         "scripts/connected-runtime/runtime.py","scripts/connected-runtime/probe.mjs",
         "scripts/connected-runtime/pending_checkpoint.py","scripts/connected-runtime/qualify_pending.py",
         "scripts/connected-runtime/receipts.py","scripts/connected-runtime/test_pending_checkpoint.py","scripts/connected-runtime/test_receipts.py",
-        ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md"},"unexpected qualification delta")
+        ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md",
+        "scripts/connected-runtime/sixth_admission.py","scripts/connected-runtime/test_sixth_admission.py"},"unexpected qualification delta")
     for path,tree in (("web",WEB),("supabase","8750a8be478c56acc5b6e9740946138f0b2f39f7"),("scripts/recovery","f105bb506be210707683eb5e4a988383b0ee49ad")):
         require(git("rev-parse","HEAD:"+path)==tree,"frozen tree mismatch "+path)
     require(git("hash-object","scripts/fullstack-synthetic/rehearse.py")=="65a414531e44e8f1cfb85dad418cfeb5fa0a3841","accepted recovery harness changed")
@@ -753,7 +757,14 @@ def main():
             b.stage("authoritative_receipt_baseline")
             collector=Collector(s,packet,b)
             collector.prepare()
-            print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
+            if grant is None:
+                print("CONNECTED_RUNTIME_PREFLIGHT_PASS; CONNECTED_APPLICATION_SCENARIOS_NOT_RUN",flush=True)
+            else:
+                def recheck():
+                    require(git("rev-parse","HEAD")==head,"runtime source changed")
+                    verify_candidate(cloud)
+                    authorize(event,head,C,attempt,run_id,previous=grant,read=read)
+                return execute(s,packet,b,collector,prefix,cloud,work,path,recheck)
         finally:
             for p in reversed(procs):
                 if p.poll() is None:p.terminate()
