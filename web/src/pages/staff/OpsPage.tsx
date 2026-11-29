@@ -20,7 +20,7 @@ export function OpsPage() {
   const uid = user?.id ?? null
   const userRef = useRef(user); userRef.current = user
   const port = useMemo(() => (uid && userRef.current ? createOpsReadPort(userRef.current) : null), [uid])
-  const scope = useBranchScope(port)
+  const scope = useBranchScope(port, uid)
   const pendingBranch=useRef<string|null>(null)
   const heading0 = (extra?: ReactNode) => <PageHeading id="ops-title" eyebrow="Clinic staff · preview" title="Clinic operations">
     Verified, branch-scoped persisted appointments only. All times use the clinic timezone, not guessed opening hours.{extra}</PageHeading>
@@ -70,9 +70,7 @@ function OpsView({port, branchName, branchId, accountId, onDenied, onPending}: {
   const selectAppointment = (id: string) => {if (!pendingTicket && id !== selectedId) {setPendingTicket(null);setSelectedId(id)}}
   const clearSelection = () => {setPendingTicket(null);setSelectedId(null)}
   const weekMode = view === 'schedule' && mode === 'week'
-  const {session, day, counts, week, reload} = useOpsData(port, date, range, weekMode)
-  const lastAuthorizedRole = useRef<'administrator'|'veterinarian'|'receptionist'>('receptionist')
-  if(session.status === 'ok') lastAuthorizedRole.current = session.role
+  const {session, day, counts, week, reload} = useOpsData(port, accountId, date, range, weekMode)
   // Revocation seen on any read: re-derive branches from the server so a revoked branch disappears.
   const denied = session.status === 'failed' && session.kind === 'denied'
   useEffect(() => { if (denied) onDeniedRef.current?.() }, [denied])
@@ -92,9 +90,10 @@ function OpsView({port, branchName, branchId, accountId, onDenied, onPending}: {
 
   if (session.status === 'verifying') return <><LoadingCard label="Verifying clinic staff access…" rows={4} />
     {selectedId && <AppointmentLifecyclePanel key={selectedId} row={null}
-      role={lastAuthorizedRole.current} branchId={branchId} accountId={accountId}
+      role={null} branchId={branchId} accountId={accountId}
       ticket={pendingTicket} setTicket={setPendingTicket} onRefresh={reload} onDenied={()=>onDeniedRef.current?.()} />}</>
   if (session.status === 'failed') return <><FailureCard kind={session.kind} onRetry={reload} />
+    {pendingTicket && <p role="alert" className="ops-help">An earlier appointment request may have committed. Its retry remains locked until fresh authorization; ask an authorized supervisor to reconcile it if access changes.</p>}
     {session.kind === 'network' && <p className="ops-help">Retry checks your current staff permissions and reloads the selected clinic date. No previous appointments are displayed.</p>}
     {session.kind === 'denied' && <p><Link className="button button-secondary" to="/app/overview">Back to my overview</Link></p>}</>
 

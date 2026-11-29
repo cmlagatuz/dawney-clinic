@@ -2,9 +2,9 @@ import type {OpsReadPortFactory} from './read-port'
 import {createBranchPortFor} from './port-adapter.mjs'
 import {verifiedStaffSession} from '../lib/staff-clinic'
 import {
-  listOwnBranchMemberships, listClinicBranches, assertStaffBranch,
-  listBranchQueueWindow, getBranchDashboardCounts
+  listOwnBranchMemberships, listClinicBranches, assertStaffBranch
 } from '../lib/staff-branch'
+import {listBranchQueueWindow, getBranchDashboardCounts} from './branch-read-boundary'
 
 /**
  * CLOUD Issue #58: the *only* live Operations data path is the verified,
