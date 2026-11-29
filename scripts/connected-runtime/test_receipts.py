@@ -204,6 +204,27 @@ class Contract(unittest.TestCase):
         self.assertTrue(any("independent session revocation UNVERIFIED" in line for line in lines))
         self.assertTrue(any("intermediate-pending-no-grant-UNVERIFIED" in line for line in lines))
         c.owner_access.assert_called_once()
+    def test_required_pending_host_state_cannot_be_faked_by_browser_pass(self):
+        for verified in (None,"wrong","applicant"):
+            c=Collector.__new__(Collector);c.observe_sessions=Mock();c.sessions=set();c.session_probe_errors=0;c.tokens={}
+            c.snapshot=Mock(return_value={k:[] for k in ("owners","pets","appointments","staff","memberships","drafts","items","batches","movements","attachments","objects")})
+            c.auth_observed=Mock(return_value="applicant")
+            c.pending_verified_user=verified
+            c.staff_request=Mock(return_value=("applicant",{"state":"approved"}))
+            c.approval=Mock();c.branch_access=Mock()
+            states=dict.fromkeys(CASES,"UNKNOWN")
+            for key in ("staff-request","admin-review","staff-persistence"):states[key]="PASS_BROWSER"
+            with patch("builtins.print"):
+                results=c.reconcile(states,pending_required=True)
+            if verified=="applicant":
+                self.assertEqual(results["staff-request"],"PASS_REQUEST_RECEIPT")
+                self.assertEqual(results["admin-review"],"PASS_PERSISTENCE")
+                self.assertEqual(results["staff-persistence"],"PASS_PERSISTENCE")
+                c.approval.assert_called_once();c.branch_access.assert_called_once()
+            else:
+                self.assertTrue(all(not results[k].startswith("PASS") for k in ("staff-request","admin-review","staff-persistence")))
+                c.staff_request.assert_not_called();c.approval.assert_not_called();c.branch_access.assert_not_called()
+
     def test_recheck_refusal_prevents_process_launch(self):
         with tempfile.TemporaryDirectory() as root:
             work=Path(root);collector=Mock();collector.baseline={}

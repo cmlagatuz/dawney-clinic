@@ -661,6 +661,7 @@ def main():
     require(set(git("diff","--name-only","cccdf77789ead44184020573257ab26a687853d2","HEAD").splitlines())=={
         "scripts/connected-runtime/runtime.py","scripts/connected-runtime/probe.mjs",
         "scripts/connected-runtime/pending_checkpoint.py","scripts/connected-runtime/qualify_pending.py",
+        "scripts/connected-runtime/receipts.py","scripts/connected-runtime/test_pending_checkpoint.py","scripts/connected-runtime/test_receipts.py",
         ".github/workflows/rc2-sixth-runtime.yml","docs/RC2_SIXTH_RUNTIME.md"},"unexpected qualification delta")
     for path,tree in (("web",WEB),("supabase","8750a8be478c56acc5b6e9740946138f0b2f39f7"),("scripts/recovery","f105bb506be210707683eb5e4a988383b0ee49ad")):
         require(git("rev-parse","HEAD:"+path)==tree,"frozen tree mismatch "+path)

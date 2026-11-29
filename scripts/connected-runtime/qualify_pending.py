@@ -50,7 +50,7 @@ def qualify_pending(s,p,b,cloud,work,prefix,isolated_node,host_mail_check):
                 refused=False
                 while proc.poll() is None:
                     b.require(time.monotonic()<until,"qualification process timeout")
-                    try:gate.poll()
+                    try:gate.poll(until)
                     except RuntimeError:refused=True
                     time.sleep(.1)
                 b.require(proc.returncode==0,"qualification client refused expected result")

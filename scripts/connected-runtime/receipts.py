@@ -880,14 +880,18 @@ class Collector:
         self.app_sql="select id from public.appointments where concern="+self.concern+" or owner_id in (select id from public.owners where user_id in ("+self.new_user_sql+"))"
         self.inventory_sql="select id from public.medicine_catalog where product_code="+self.sku
 
-    def rows(self,sql):
+    def rows(self,sql,timeout=None):
         check(sql.lower().startswith("select "),"receipt requires read-only select")
         # Actual PostgreSQL, not browser storage. Force read-only session and
         # fixed local container, never an external database connection.
         query="select coalesce(json_agg(q),'[]'::json) from ("+sql+") q;"
-        data=self.b.run(["docker","exec","-i","-e","PGOPTIONS=-c default_transaction_read_only=on",
+        options="PGOPTIONS=-c default_transaction_read_only=on"
+        if timeout is not None:
+            check(type(timeout) in (float,int) and 0<timeout<=15,"invalid checkpoint SQL budget")
+            options+=" -c statement_timeout="+str(max(1,int(timeout*1000)))
+        data=self.b.run(["docker","exec","-i","-e",options,
                          self.s.cid,"psql","-XAtq","-v","ON_ERROR_STOP=1","-U","postgres","-d","postgres"],
-                         data=query.encode(),timeout=15)
+                         data=query.encode(),timeout=15 if timeout is None else timeout)
         result=json.loads(data)
         check(isinstance(result,list),"database receipt shape")
         return result
@@ -1350,7 +1354,9 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
             args.insert(len(prefix)+1,"DAWNEY_PENDING_CHECKPOINT_SOCKET="+str(checkpoint.path))
             proc=subprocess.Popen(args,cwd=cloud,env=b.ENV,stdout=private_log,stderr=subprocess.STDOUT,start_new_session=True)
             while proc.poll() is None:
-                checkpoint.poll()
+                if time.monotonic()-started>=900:
+                    timed_out=True;stop_process(proc);break
+                checkpoint.poll(started+900)
                 if checkpoint.verified_user is not None:
                     collector.pending_verified_user=checkpoint.verified_user
                     collector.sessions.add("applicant")
