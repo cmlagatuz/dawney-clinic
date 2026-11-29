@@ -32,7 +32,7 @@ ROWS={
     ".github/workflows/rc2-sixth-browser.yml":("100644","044f53f6e45523d9641295597e3edb9c7bb509aa"),
     "docs/AI_HANDOFF.md":("100644","ebedc7fb4b37e8141ef1d71ef9ac87258ec60766"),
     "docs/RC2_SIXTH_FRONTEND_NAMES.json":("100644","6ba389c618c364c628deb9039f1aba58cb28e61e"),
-    "docs/RC2_SIXTH_RELEASE.md":("100644","eb35b1fc859db9ec263a2827f927e0445b770c2f"),
+    "docs/RC2_SIXTH_RELEASE.md":("100644","139717825f92f44fa33903c3b8dcf7e222009b6c"),
     "scripts/ci/rc2_booking_candidate_gate.py":("100644","ad90149c8c86920df5faf9d498d1e2c364ba4135"),
     "scripts/ci/rc2_sixth_frontend_gate.mjs":("100644","146a6e94564d8144d6fd19aff180b44dbe111ca6"),
     "web/src/booking-contract.d.mts":("100644","ecd160297195031c094976d586716978c935b36a"),
@@ -57,6 +57,8 @@ ROWS={
     "web/tests/fixtures/booking-frozen-reference.mjs":("100644","846ec532df427cb6737b178de2d7f6daf542256c"),
     "web/tests/fixtures/staff-confirmation-http.mjs":("100644","e84a0c20e06d0f2f1563949f5d68a52df35ca7b8"),
     "web/tests/staff-access-confirmation.browser.test.mjs":("100644","4fd7d0ff057e066823d755dffa71cb78210c05ef"),
+    ".github/workflows/rc1-preparation.yml":("100644","3d2d463bf67056719f5e5b6992c6131dde455515"),
+    ".github/workflows/staff-appointment-lifecycle-pg17.yml":("100644","c0fcea28ceb31e9c31c7986d2303e605fed73c22"),
 }
 BASELINE_TESTS=314
 BOOKING_TESTS=(
@@ -97,7 +99,7 @@ def identity():
 
 def verify(root,expected,generated=False):
     need(git("rev-parse","HEAD",root=root).decode().strip()==expected,"head identity")
-    need(git("rev-parse","HEAD^",root=root).decode().strip()==RUNTIME,"runtime parent identity")
+    need(git("rev-parse","HEAD^",root=root).decode().strip()=="db660dfcb75b1043042bafef520058958f758221" and git("rev-parse","db660dfcb75b1043042bafef520058958f758221^",root=root).decode().strip()==RUNTIME,"runtime/import parent identity")
     git("merge-base","--is-ancestor",FROZEN,RUNTIME,root=root)
     # Combined input is independently pinned by the exact runtime. Its accepted
     # app/harness blobs are also imported as literal rows below.
