@@ -117,7 +117,8 @@ export function useOpsData(port: OpsReadPort | null, accountId:string, date: str
     }
     return()=>{live=false}
   },[ok,port,accountId,weekMode,weekKey,nonce])
-  const invalidate=(error:unknown)=>fail(generation.current,error)
+  const renderedGeneration=generation.current
+  const invalidate=(error:unknown)=>fail(renderedGeneration,error)
   const reload=useCallback(()=>{
     generation.current++;token.current++
     setDay(loadingDay);setCounts(loadingCounts);setWeek({})

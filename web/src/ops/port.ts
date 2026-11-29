@@ -4,7 +4,7 @@ import {verifiedStaffSession} from '../lib/staff-clinic'
 import {
   listOwnBranchMemberships, listClinicBranches, assertStaffBranch
 } from '../lib/staff-branch'
-import {listBranchQueueWindow, getBranchDashboardCounts} from './branch-read-boundary'
+import {listBranchQueueWindow, getBranchDashboardCounts} from '../lib/ops-branch-reader'
 
 /**
  * CLOUD Issue #58: the *only* live Operations data path is the verified,
