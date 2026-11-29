@@ -12,6 +12,11 @@ type Read={status:'loading'}|{status:'blocked';kind:AppointmentFailure|'stale'}|
  {status:'ready';detail:AppointmentDetail;encounter:'yes'|'no'|'unavailable'|'checking'}
 export type AppointmentTicket={action:AppointmentAction;detail:AppointmentDetail;requestId:string}
 const severe=new Set<AppointmentAction>(['decline','no_show','cancel','complete'])
+// Shared ASTRA authorization rejections are different from an ordinary
+// detail or mutation transport failure. Unknown closed-code shapes fail shut.
+const authorizationRejected=(error:unknown)=>transitionError(error)==='denied'||
+ (error!==null&&typeof error==='object'&&('code' in error&&['STAFF_READ_TRANSIENT','STAFF_READ_UNVERIFIED'].includes(String(error.code))||
+  'status' in error&&[401,403,'401','403'].includes(error.status as number|string)))
 const messages:Record<AppointmentFailure|'stale',string>={
  denied:'Staff access or session is no longer authorized. Appointment details have been cleared.',
  conflict:'Another change won the revision check. Re-read the latest appointment before taking action.',
@@ -22,16 +27,16 @@ const messages:Record<AppointmentFailure|'stale',string>={
  unverified:'The server response or subsequent readback could not be verified. No success is claimed.',
  stale:'Appointment status changed while this view was open. Refresh the verified branch queue.'
 }
-export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,setTicket,onRefresh,onDenied}:{
- row:OpsRow|null;role:OpsRole;branchId:string;accountId:string;
+export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,setTicket,onRefresh,onAuthorizationFailure}:{
+ row:OpsRow|null;role:OpsRole|null;branchId:string;accountId:string;
  ticket:AppointmentTicket|null;setTicket:Dispatch<SetStateAction<AppointmentTicket|null>>;
- onRefresh:()=>void;onDenied:()=>void
+ onRefresh:()=>void;onAuthorizationFailure:(error:unknown)=>void
 }){
  const {user}=useAuth()
  const authRef=useRef(user);authRef.current=user
  const port=useMemo(()=>authRef.current?.id===accountId
    ?createAppointmentLifecyclePort(authRef.current,branchId):null,[accountId,branchId])
- const callbacks=useRef({onRefresh,onDenied});callbacks.current={onRefresh,onDenied}
+ const callbacks=useRef({onRefresh,onAuthorizationFailure});callbacks.current={onRefresh,onAuthorizationFailure}
  const mounted=useRef(false), seq=useRef(0),busyRef=useRef(false),ticketRef=useRef<AppointmentTicket|null>(ticket)
  const [read,setRead]=useState<Read>({status:'loading'})
  ticketRef.current=ticket
@@ -45,7 +50,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
  const rowId=row?.id??null,rowStatus=row?.status??null
  useEffect(()=>{
   const current=++seq.current
-  if(!row||!port||!APPOINTMENT_WRITES_ENABLED){setRead({status:'loading'});return}
+  if(!row||!role||!port||!APPOINTMENT_WRITES_ENABLED){setRead({status:'loading'});setConfirm(null);return}
   setRead({status:'loading'})
   void (async()=>{
    try{
@@ -61,7 +66,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
       if(current===seq.current&&mounted.current)setRead({status:'ready',detail:d,encounter:linked?'yes':'no'})
      }catch(err){
       if(current!==seq.current||!mounted.current)return
-      if(transitionError(err)==='denied'){setRead({status:'blocked',kind:'denied'});callbacks.current.onDenied()}
+      if(authorizationRejected(err)){setRead({status:'blocked',kind:transitionError(err)});callbacks.current.onAuthorizationFailure(err)}
       else setRead({status:'ready',detail:d,encounter:'unavailable'})
      }
     }
@@ -69,7 +74,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
     if(current!==seq.current||!mounted.current)return
     const kind=transitionError(err)
     setRead({status:'blocked',kind})
-    if(kind==='denied')callbacks.current.onDenied()
+    if(authorizationRejected(err))callbacks.current.onAuthorizationFailure(err)
    }
   })()
   return()=>{seq.current++}
@@ -82,9 +87,9 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
   void submit(action)
  }
  async function submit(action:AppointmentAction){
-  if(!row||!port||!APPOINTMENT_WRITES_ENABLED||busyRef.current||read.status!=='ready'&&!ticketRef.current)return
+  if(!row||!role||!port||!APPOINTMENT_WRITES_ENABLED||busyRef.current||read.status!=='ready'&&!ticketRef.current)return
   const current=ticketRef.current
-  if(current&&(current.action!==action||current.detail.id!==row.id))return
+  if(current&&(current.action!==action||current.detail.id!==row.id||action==='complete'&&role==='receptionist'))return
   const d=current?.detail??(read.status==='ready'?read.detail:null)
   if(!d)return
   if(!current&&!actionsFor(d.status,role,read.status==='ready'&&read.encounter==='yes',d.startsAt).includes(action))return
@@ -108,7 +113,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
    const kind=transitionError(err)
    if(kind==='denied'){
     clearTicket();setRead({status:'blocked',kind:'denied'})
-    setNotice({tone:'danger',message:messages.denied});callbacks.current.onDenied()
+    setNotice({tone:'danger',message:messages.denied});callbacks.current.onAuthorizationFailure(err)
    }else if(kind==='conflict'||kind==='policy'||kind==='nonce'){
     clearTicket()
     setRead({status:'blocked',kind})
@@ -117,7 +122,8 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
    }else{
     // ACK may have been committed. Keep the *same* payload+nonce for an explicit retry.
     setNotice({tone:'danger',message:messages[kind]+' Retry only the same request, or check the server outcome.'})
-    callbacks.current.onRefresh()
+    if(authorizationRejected(err))callbacks.current.onAuthorizationFailure(err)
+    else callbacks.current.onRefresh()
    }
   }finally{
    busyRef.current=false
@@ -128,7 +134,8 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
  }
  const blocked=read.status==='blocked'
  const loaded=read.status==='ready'?read.detail:null
- const choices=loaded?actionsFor(loaded.status,role,read.status==='ready'&&read.encounter==='yes',loaded.startsAt):[]
+ const choices=loaded&&role?actionsFor(loaded.status,role,read.status==='ready'&&read.encounter==='yes',loaded.startsAt):[]
+ const ticketAuthorized=!!role&&(!ticket||ticket.action!=='complete'||role!=='receptionist')
  return <section className="card appointment-lifecycle" aria-label="Staff appointment lifecycle" aria-labelledby="lifecycle-title">
   <div className="lifecycle-title"><h2 id="lifecycle-title">Appointment lifecycle</h2>
    <span className="lifecycle-lock">{APPOINTMENT_WRITES_ENABLED?'Source-only transition preview':'Protected writes OFF'}</span></div>
@@ -151,18 +158,18 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
        read.status==='ready'&&read.encounter==='unavailable'?'Unable to verify the encounter: completion is unavailable.'
        :'No persisted encounter verified. A clinical draft is not sufficient for completion.'}</p>}
      {notice&&<p className={'lifecycle-message lifecycle-'+notice.tone} role={notice.tone==='danger'?'alert':'status'}>{notice.message}</p>}
-     {ticket&&loaded&&<section role="status" aria-label="Original appointment operation"><p>Uncertain request is locked to the original action, revision and nonce. Do not start another transition. Reconcile by retrying the same request after authorized readback; after leaving or reload ask an authorized supervisor to verify the visit history. Reload cannot restore this ticket.</p><dl><dt>Appointment</dt><dd>{shortRef(ticket.detail.id)}</dd><dt>Original action</dt><dd>{ACTION_COPY[ticket.action]}</dd><dt>Original status / revision</dt><dd>{ticket.detail.status} / {ticket.detail.revision}</dd><dt>Request ID</dt><dd><code style={{overflowWrap:'anywhere'}}>{ticket.requestId}</code></dd></dl></section>}
-     {confirm?<div className="lifecycle-confirm" role="group" aria-label="Confirm appointment action">
+     {ticket&&loaded&&ticketAuthorized&&<section role="status" aria-label="Original appointment operation"><p>Uncertain request is locked to the original action, revision and nonce. Do not start another transition. Reconcile by retrying the same request after authorized readback; after leaving or reload ask an authorized supervisor to verify the visit history. Reload cannot restore this ticket.</p><dl><dt>Appointment</dt><dd>{shortRef(ticket.detail.id)}</dd><dt>Original action</dt><dd>{ACTION_COPY[ticket.action]}</dd><dt>Original status / revision</dt><dd>{ticket.detail.status} / {ticket.detail.revision}</dd><dt>Request ID</dt><dd><code style={{overflowWrap:'anywhere'}}>{ticket.requestId}</code></dd></dl></section>}
+     {confirm&&choices.includes(confirm)?<div className="lifecycle-confirm" role="group" aria-label="Confirm appointment action">
        <p>Apply “{ACTION_COPY[confirm]}” to this specific appointment? The server will validate it before changing any status.</p>
        <div className="lifecycle-buttons"><button ref={confirmButton} type="button" className="button button-primary button-small"
         disabled={busy} onClick={()=>void submit(confirm)}>Apply {ACTION_COPY[confirm]}</button>
         <button type="button" className="button button-secondary button-small" onClick={()=>setConfirm(null)}>Back</button></div>
       </div>:<div className="lifecycle-buttons" role="group" aria-label="Available appointment transitions">
-       {ticket?<button type="button" className="button button-primary button-small" disabled={busy||read.status!=='ready'}
+       {ticket&&!ticketAuthorized?<p role="alert">Current role cannot retry the original operation. Ask an authorized supervisor to verify its outcome.</p>:ticket?<button type="button" className="button button-primary button-small" disabled={busy||read.status!=='ready'||!ticketAuthorized}
         onClick={()=>void submit(ticket.action)}>Retry same request</button>:
         choices.map(action=><button key={action} type="button" className="button button-secondary button-small"
          disabled={busy} onClick={()=>choose(action)}>{ACTION_COPY[action]}</button>)}
-       {loaded?.status==='checked_in'&&read.status==='ready'&&read.encounter!=='yes'&&
+       {loaded?.status==='checked_in'&&role!=='receptionist'&&read.status==='ready'&&read.encounter!=='yes'&&
         <button type="button" className="button button-secondary button-small" disabled>Complete visit (verified encounter required)</button>}
       </div>}
      <div className="lifecycle-buttons"><button type="button" className="button button-quiet button-small"

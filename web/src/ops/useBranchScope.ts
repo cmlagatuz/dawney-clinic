@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {OpsBranchPort, OpsReadPort} from './read-port'
-import {classifyOpsError, type OpsErrorKind} from './ops-model.mjs'
-import {initialSelection, isOfferedBranch, type OpsBranch} from './branch-model.mjs'
+import {classifyOpsError, OPS_ROLES, type OpsErrorKind} from './ops-model.mjs'
+import {initialSelection, isOfferedBranch, branchDenied, type OpsBranch} from './branch-model.mjs'
 
 export type ScopeState =
   | {status: 'off'}                                  // no branch port wired: legacy unscoped page
@@ -14,7 +14,7 @@ export type ScopeState =
  * and exposes a per-selection scoped read port whose verify() is the server's assert_staff_branch.
  * A new account/port clears everything; late responses from an earlier load/selection are ignored.
  */
-export function useBranchScope(port: OpsReadPort | null) {
+export function useBranchScope(port: OpsReadPort | null, accountId: string | null) {
   const bp: OpsBranchPort | null = port?.branch ?? null
   // Everything below is tagged with the port (= account) it belongs to; state from another account is never read.
   const [raw, setState] = useState<{bp: OpsBranchPort | null; s: ScopeState}>({bp, s: bp ? {status: 'loading'} : {status: 'off'}})
@@ -76,15 +76,27 @@ export function useBranchScope(port: OpsReadPort | null) {
   }, [bp])
 
   const active = view.status === 'ready' && selected && isOfferedBranch(branches, selected) ? selected : null
-  const role = active ? branches.find(b => b.id === active)?.role ?? null : null
-  // The port the data hook reads through: verify() == server authorization of THIS selection.
+  // Offered branches are selection intent ONLY. Never restore a captured role.
+  // The server guard requires global and branch memberships to agree.
   const scoped = useMemo<OpsReadPort | null>(() => {
-    if (!bp || !active || !role) return null
+    if (!bp || !active || !port || !accountId) return null
     return {
-      verify: async () => { await bp.assertBranch(active); return {userId: '', role} },
+      async verify() {
+        const member = await port.verify()
+        if (!member || member.userId !== accountId || !OPS_ROLES.includes(member.role)) throw branchDenied()
+        const fresh = await bp.load()
+        const matches = fresh.branches.filter(b => b.id === active)
+        if (matches.length !== 1 || matches[0]?.role !== member.role) throw branchDenied()
+        if (await bp.assertBranch(active) !== active) throw branchDenied()
+        // The branch assertion is not a role response. Recheck global identity
+        // and role after it, rather than minting an identity from selection.
+        const confirmed = await port.verify()
+        if (confirmed.userId !== accountId || confirmed.role !== matches[0].role) throw branchDenied()
+        return {userId: confirmed.userId, role: confirmed.role}
+      },
       window: (f, t) => bp.window(active, f, t),
       counts: () => bp.counts(active)
     }
-  }, [bp, active, role])
+  }, [bp, port, active, accountId])
   return {state: view, branches, selected: active, select, refresh, markDenied, scoped, hadDenial: live.length > 0}
 }
