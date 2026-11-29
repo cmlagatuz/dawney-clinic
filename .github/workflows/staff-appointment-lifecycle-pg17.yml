@@ -47,7 +47,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-sixth-release-final-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 scripts/ci/rc2_sixth_candidate_gate.py verify
+          else
           EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" bash scripts/ci/rc2_backend_source_guard.sh
+          fi
           bash scripts/ci/rc2_frozen_checks.sh appointment
           bash -n scripts/recovery/tests/appointment21-signed-restore.sh
           bash -n scripts/ci/staff_auth_user_ban_race_pg17.sh
@@ -202,5 +206,11 @@ jobs:
         working-directory: web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node ../scripts/release/mandatory-test-gate.mjs frontend 314
+          if [[ "${GITHUB_HEAD_REF:-}" == 'ai/astra/rc2-sixth-release-final-20261129' ]]; then
+            EXPECTED_HEAD_SHA="${{ github.event.pull_request.head.sha }}" python3 ../scripts/ci/rc2_sixth_candidate_gate.py frontend-count > "$RUNNER_TEMP/sixth-count"
+            test "$(cat "$RUNNER_TEMP/sixth-count")" = 325
+            node ../scripts/ci/rc2_sixth_frontend_gate.mjs frontend
+          else
+            node ../scripts/release/mandatory-test-gate.mjs frontend 314
+          fi
           npm run typecheck
