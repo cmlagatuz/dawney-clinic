@@ -15,6 +15,7 @@ import urllib.error
 import subprocess
 import time
 import urllib.request
+from pending_checkpoint import PendingCheckpoint
 
 CASES=(
     "public","owner-register","owner-persistence","owner-isolation","staff-request",
@@ -1224,7 +1225,7 @@ class Collector:
         a=self.confirmed()
         check(a["status"]=="cancelled" and a["lifecycle_revision"]==3,"owner cancellation missing")
 
-    def reconcile(self,states,quiescent=True):
+    def reconcile(self,states,quiescent=True,pending_required=False):
         self.observe_sessions()
         self.final=self.snapshot()
         print("BROWSER_CREATED_COUNTS:",json.dumps({k:len(self.final[k]) for k in
@@ -1264,13 +1265,19 @@ class Collector:
                             print("OWNER_ISOLATION_READBACK: session-transition FAIL; independent session revocation UNVERIFIED",flush=True)
                     elif case in checks:
                         try:
+                            if pending_required and case in ("staff-request","admin-review","staff-persistence"):
+                                check(getattr(self,"pending_verified_user",None) is not None
+                                      and self.pending_verified_user==self.auth_observed("applicant"),
+                                      "intermediate pending checkpoint missing or wrong applicant")
                             result=checks[case]();verification="PASS";scope="case-persistence"
                             if case=="staff-request":
                                 verification="REQUEST"
-                                scope=("request-event;final-pending-no-branch-or-global-grant" if result[1]["state"]=="pending"
-                                       else "request-event;final-approved;intermediate-pending-no-grant-UNVERIFIED")
+                                scope=("request-event;host-intermediate-pending-verified" if pending_required else
+                                       ("request-event;final-pending-no-branch-or-global-grant" if result[1]["state"]=="pending"
+                                       else "request-event;final-approved;intermediate-pending-no-grant-UNVERIFIED"))
                             elif case in ("admin-review","staff-persistence"):
-                                scope="final-approval-and-grant;intermediate-pending-no-grant-UNVERIFIED"
+                                scope=("final-approval-and-grant;host-intermediate-pending-verified" if pending_required
+                                       else "final-approval-and-grant;intermediate-pending-no-grant-UNVERIFIED")
                         except Exception as exc:
                             verification="FAIL";scope="independent-check-failed"
                             print("RECEIPT_CHECK_FAILED:",case,type(exc).__name__,flush=True)
@@ -1329,7 +1336,8 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
     args=prefix+["env","DAWNEY_CONNECTED_PACKET="+str(packet_path),
         "DAWNEY_CONNECTED_APPROVAL="+p["runId"],"DAWNEY_CONNECTED_EVIDENCE="+str(output),
         "node",str(cloud/"web/tests/connected/run.mjs")]
-    timed_out=False;proc=None;started=time.monotonic();launch_failed=False
+    timed_out=False;proc=None;checkpoint=None;started=time.monotonic();launch_failed=False
+    collector.pending_verified_user=None
     baseline=namespace_pids(b)
     check(len(baseline)==1,"expected only fixed namespace relay before browser launch")
     with log.open("xb") as private_log:
@@ -1338,8 +1346,14 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
         recheck()
         print("CONNECTED_EXECUTION_GATE: EXACT_OCCURRENCE_REVALIDATED",flush=True)
         try:
+            checkpoint=PendingCheckpoint(work,collector)
+            args.insert(len(prefix)+1,"DAWNEY_PENDING_CHECKPOINT_SOCKET="+str(checkpoint.path))
             proc=subprocess.Popen(args,cwd=cloud,env=b.ENV,stdout=private_log,stderr=subprocess.STDOUT,start_new_session=True)
             while proc.poll() is None:
+                checkpoint.poll()
+                if checkpoint.verified_user is not None:
+                    collector.pending_verified_user=checkpoint.verified_user
+                    collector.sessions.add("applicant")
                 collector.observe_sessions()
                 if time.monotonic()-started>=900:
                     timed_out=True;stop_process(proc);break
@@ -1348,6 +1362,7 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
             launch_failed=True
             print("BROWSER_PROCESS_CONTROL_FAILED",flush=True)
         finally:
+            if checkpoint is not None:checkpoint.close()
             if proc is not None and proc.poll() is None:
                 try:stop_process(proc)
                 except Exception:launch_failed=True
@@ -1377,7 +1392,8 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
         except Exception:report_valid=False
     print("PRIVATE_SYNTHETIC_SCREENSHOTS:",screenshots,"not published; destroyed at teardown",flush=True)
     # Even failure, timeout, or incomplete report must reach actual readback.
-    try:outcomes=collector.reconcile(states,quiescent=quiescent)
+    print("PENDING_STAFF_CHECKPOINT:", "OBSERVED" if collector.pending_verified_user is not None else "MISSING_OR_REFUSED",flush=True)
+    try:outcomes=collector.reconcile(states,quiescent=quiescent,pending_required=True)
     except Exception:
         print("RECEIPT_COLLECTION_FAILED: database readback unavailable",flush=True)
         outcomes={case:unavailable_readback(case,state) for case,state in states.items()}
@@ -1392,4 +1408,4 @@ def execute(s,p,b,collector,prefix,cloud,work,packet_path,recheck):
     if timed_out:return 124
     if rc is None:return 1
     if rc!=0:return rc if rc>0 else 128-rc
-    return 0 if report_valid and quiescent and not launch_failed and all(v in ("PASS_PERSISTENCE","PASS_BROWSER_ONLY","PASS_REQUEST_RECEIPT") for v in outcomes.values()) else 1
+    return 0 if collector.pending_verified_user is not None and report_valid and quiescent and not launch_failed and all(v in ("PASS_PERSISTENCE","PASS_BROWSER_ONLY","PASS_REQUEST_RECEIPT") for v in outcomes.values()) else 1
