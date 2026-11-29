@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 import socket
+import signal
 import tempfile
 import time
 import unittest
@@ -93,6 +94,34 @@ class PendingTests(unittest.TestCase):
         c=collector()
         with self.assertRaises(RuntimeError):observe(c,frame(),0)
         c.rows.assert_not_called()
+
+    def test_held_read_is_interrupted_at_overall_deadline(self):
+        for held in ("sql","http","final-sql"):
+            with self.subTest(held=held),tempfile.TemporaryDirectory() as d:
+                c=collector()
+                def slow(*_args,**_kwargs):
+                    time.sleep(10)
+                    return [state()]
+                if held=="sql":c.rows.side_effect=slow
+                elif held=="http":c.s.http.side_effect=slow
+                else:c.rows.side_effect=[[state()]]  # replaced below with held final snapshot
+                if held=="final-sql":
+                    snapshots=iter(([state()],None))
+                    c.rows.side_effect=lambda *_a,**_k: next(snapshots) or slow()
+                gate=PendingCheckpoint(Path(d),c)
+                try:
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.connect(str(gate.path));client.sendall(frame());client.shutdown(socket.SHUT_WR)
+                        start=time.monotonic()
+                        with self.assertRaisesRegex(RuntimeError,"pending checkpoint failed"):
+                            gate.poll(start+.12)
+                        self.assertLess(time.monotonic()-start,2)
+                        self.assertEqual(client.recv(16),b"")
+                    self.assertIsNone(gate.verified_user)
+                    self.assertTrue(gate.attempted)
+                    self.assertEqual(signal.getitimer(signal.ITIMER_REAL),(0.0,0.0))
+                finally:gate.close()
+                self.assertFalse(gate.path.exists())
 
     def test_socket_one_shot_and_private_ack(self):
         with tempfile.TemporaryDirectory() as d:
