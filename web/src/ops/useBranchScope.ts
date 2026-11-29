@@ -23,23 +23,25 @@ export function useBranchScope(port: OpsReadPort | null) {
   const selected = sel.bp === bp ? sel.id : null
   const setSelected = (f: (prev: string | null) => string | null) => setSel(p => ({bp, id: f(p.bp === bp ? p.id : null)}))
   const [nonce, setNonce] = useState(0)
+  const generation = useRef(0)
   // Branches the SERVER denied during this session: hidden until a manual retry (prevents a denial loop).
   const [blocked, setBlocked] = useState<string[]>([])
   const blockedRef = useRef<string[]>([]); blockedRef.current = blocked
 
   useEffect(() => {
     let live = true
+    const mine = ++generation.current
     setSel({bp, id: null})
     if (!bp) { setState({bp, s: {status: 'off'}}); return }
     setState({bp, s: {status: 'loading'}})
     bp.load().then(
       r => {
-        if (!live) return
+        if (!live || generation.current !== mine) return
         if (r.branches.length === 0) { setState({bp, s: {status: 'failed', kind: 'denied'}}); return }
         setState({bp, s: {status: 'ready', branches: r.branches}})
         setSelected(prev => prev && isOfferedBranch(r.branches, prev) ? prev : blockedRef.current.length ? null : initialSelection(r.branches))
       },
-      e => { if (live) setState({bp, s: {status: 'failed', kind: classifyOpsError(e)}}) })
+      e => { if (live && generation.current === mine) setState({bp, s: {status: 'failed', kind: classifyOpsError(e)}}) })
     return () => { live = false }
   }, [bp, nonce])
   const [blockedFor, setBlockedFor] = useState<OpsBranchPort | null>(bp)
@@ -56,9 +58,22 @@ export function useBranchScope(port: OpsReadPort | null) {
     setSelected(prev => isOfferedBranch(branches, id) ? id : prev)
   }, [branches, bp])
   /** Manual retry: forget local denials and re-read memberships from the server. */
-  const refresh = useCallback(() => { setBlocked([]); setNonce(n => n + 1) }, [])
-  /** The server denied this branch (revoked/not authorized): hide it and re-derive from the server. */
-  const markDenied = useCallback((id: string | null) => { if (id) setBlocked(p => p.includes(id) ? p : [...p, id]); setNonce(n => n + 1) }, [])
+  const refresh = useCallback(() => {
+    generation.current++
+    setSel({bp, id: null})
+    setState({bp, s: bp ? {status: 'loading'} : {status: 'off'}})
+    setBlocked([])
+    setNonce(n => n + 1)
+  }, [bp])
+  /** A genuine denial drops selection immediately. Only fresh membership
+   * reads can offer another branch; the old view/date must not be resurrected. */
+  const markDenied = useCallback((id: string | null) => {
+    generation.current++
+    setSel({bp, id: null})
+    setState({bp, s: bp ? {status: 'loading'} : {status: 'off'}})
+    if (id) setBlocked(p => p.includes(id) ? p : [...p, id])
+    setNonce(n => n + 1)
+  }, [bp])
 
   const active = view.status === 'ready' && selected && isOfferedBranch(branches, selected) ? selected : null
   const role = active ? branches.find(b => b.id === active)?.role ?? null : null

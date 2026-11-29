@@ -43,7 +43,7 @@ export function OpsPage() {
 }
 
 function BranchPicker({branches, selected, onSelect}: {branches: {id: string; name: string}[]; selected: string | null; onSelect: (id: string | null) => void}) {
-  return <div className="ops-toolbar" role="group" aria-label="Branch selection">
+  return <div className="ops-toolbar" role="group" aria-label="Branch selection" data-selected-branch={selected ?? undefined}>
     {branches.length === 1 && selected
       ? <p className="ops-role">Branch: <strong>{branches[0]?.name}</strong></p>
       : <label className="ops-field"><span>Clinic branch</span>
@@ -95,6 +95,7 @@ function OpsView({port, branchName, branchId, accountId, onDenied, onPending}: {
       role={lastAuthorizedRole.current} branchId={branchId} accountId={accountId}
       ticket={pendingTicket} setTicket={setPendingTicket} onRefresh={reload} onDenied={()=>onDeniedRef.current?.()} />}</>
   if (session.status === 'failed') return <><FailureCard kind={session.kind} onRetry={reload} />
+    {session.kind === 'network' && <p className="ops-help">Retry checks your current staff permissions and reloads the selected clinic date. No previous appointments are displayed.</p>}
     {session.kind === 'denied' && <p><Link className="button button-secondary" to="/app/overview">Back to my overview</Link></p>}</>
 
   const state = win ? windowState(win) : null

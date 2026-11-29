@@ -129,9 +129,15 @@ export function buildKpis({win,counts}){
 export function classifyOpsError(err){
  const m=String(err&&typeof err==='object'&&'message' in err?err.message:err??'').toLowerCase()
  const code=String(err&&typeof err==='object'&&'code' in err?err.code:'')
- if(/not integrated/.test(m))return 'unavailable'
+ const status=err&&typeof err==='object'&&'status' in err?err.status:undefined
+ const kind=err&&typeof err==='object'&&'kind' in err?err.kind:undefined
+ // Explicit authorization failure takes precedence over even contradictory
+ // transport text. Consume ASTRA's closed staff-read categories, not raw messages.
  if(/staff session required|identity required|staff access is not approved|permission denied|not authori|jwt|forbidden|row-level security/.test(m)||
-    code==='42501'||code==='401'||code==='403'||code==='PGRST301')return 'denied'
+    ['42501','401','403','PGRST301','PGRST302'].includes(code)||[401,403,'401','403'].includes(status))return 'denied'
+ if(code==='STAFF_READ_TRANSIENT')return kind==='network'?'network':'error'
+ if(code==='STAFF_READ_UNVERIFIED')return 'error'
+ if(/not integrated/.test(m))return 'unavailable'
  if(/failed to fetch|networkerror|network request|load failed|offline|timeout|timed out|fetch/.test(m))return 'network'
  return 'error'
 }

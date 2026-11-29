@@ -18,25 +18,32 @@ export type SessionRead =
  * selection. Any failure is a failure state, never an empty list or a zero.
  */
 export function useOpsData(port: OpsReadPort | null, date: string, range: string, weekMode: boolean) {
-  const [session, setSession] = useState<SessionRead>({status: 'verifying'})
+  const [nonce, setNonce] = useState(0)
+  const [verified, setVerified] = useState<{port: OpsReadPort | null; nonce: number; value: SessionRead}>({port, nonce, value: {status: 'verifying'}})
+  const session: SessionRead = verified.port === port && verified.nonce === nonce ? verified.value : {status: 'verifying'}
   const [day, setDay] = useState<Read<OpsWindow>>({status: 'loading'})
   const [counts, setCounts] = useState<Read<OpsCounts>>({status: 'loading'})
   const [week, setWeek] = useState<Record<string, Read<OpsWindow>>>({})
-  const [nonce, setNonce] = useState(0)
   const token = useRef(0)
+  const generation = useRef(0)
 
   // 1. Verified staff session (fail closed; no data requests until it succeeds).
   useEffect(() => {
     let live = true
-    // New port (account switch / sign-out) or retry: drop every earlier result and invalidate in-flight reads.
+    // New port or retry: invalidate all earlier results, including a late
+    // permission failure or count/week result from the prior generation.
+    const mine = ++generation.current
     token.current++
-    setSession({status: 'verifying'})
+    const settle = (value: SessionRead) => {
+      if (live && generation.current === mine) setVerified({port, nonce, value})
+    }
+    settle({status: 'verifying'})
     setDay({status: 'loading'}); setCounts({status: 'loading'}); setWeek({})
-    if (!port) { setSession({status: 'failed', kind: 'unavailable'}); return }
+    if (!port) { settle({status: 'failed', kind: 'unavailable'}); return }
     port.verify().then(
-      s => { if (live) setSession({status: 'ok', role: s.role}) },
-      e => { if (live) setSession({status: 'failed', kind: classifyOpsError(e)}) })
-    return () => { live = false; token.current++ }
+      s => settle({status: 'ok', role: s.role}),
+      e => settle({status: 'failed', kind: classifyOpsError(e)}))
+    return () => { live = false; token.current++; generation.current++ }
   }, [port, nonce])
 
   const ok = session.status === 'ok'
@@ -57,10 +64,11 @@ export function useOpsData(port: OpsReadPort | null, date: string, range: string
   useEffect(() => {
     if (!ok || !port) return
     let live = true
+    const mine = generation.current
     setCounts({status: 'loading'})
     port.counts().then(
-      c => { if (live) { try { setCounts({status: 'ok', data: validateCounts(c)}) } catch { setCounts({status: 'failed', kind: 'error'}) } } },
-      e => { if (live) setCounts({status: 'failed', kind: classifyOpsError(e)}) })
+      c => { if (live && generation.current === mine) { try { setCounts({status: 'ok', data: validateCounts(c)}) } catch { setCounts({status: 'failed', kind: 'error'}) } } },
+      e => { if (live && generation.current === mine) setCounts({status: 'failed', kind: classifyOpsError(e)}) })
     return () => { live = false }
   }, [ok, port, nonce])
 
@@ -69,13 +77,14 @@ export function useOpsData(port: OpsReadPort | null, date: string, range: string
   useEffect(() => {
     if (!ok || !port || !weekMode) return
     let live = true
+    const mine = generation.current
     const days = weekKey.split(',')
     setWeek(Object.fromEntries(days.map(d => [d, {status: 'loading'} as Read<OpsWindow>])))
     for (const d of days) {
       const w = dayWindow(d)
       port.window(w.fromUtc, w.toUtc).then(
-        r => { if (live) { let next: Read<OpsWindow>; try { next = {status: 'ok', data: validateWindow(r)} } catch { next = {status: 'failed', kind: 'error'} }; setWeek(p => ({...p, [d]: next})) } },
-        e => { if (live) setWeek(p => ({...p, [d]: {status: 'failed', kind: classifyOpsError(e)}})) })
+        r => { if (live && generation.current === mine) { let next: Read<OpsWindow>; try { next = {status: 'ok', data: validateWindow(r)} } catch { next = {status: 'failed', kind: 'error'} }; setWeek(p => ({...p, [d]: next})) } },
+        e => { if (live && generation.current === mine) setWeek(p => ({...p, [d]: {status: 'failed', kind: classifyOpsError(e)}})) })
     }
     return () => { live = false }
   }, [ok, port, weekMode, weekKey, nonce])
@@ -87,7 +96,7 @@ export function useOpsData(port: OpsReadPort | null, date: string, range: string
     // previous session's "ok" render before the verification effect reset it.
     // Keep selected lifecycle actions unavailable until fresh branch data.
     token.current++
-    setSession({status: 'verifying'})
+    generation.current++
     setDay({status: 'loading'})
     setCounts({status: 'loading'})
     setWeek({})

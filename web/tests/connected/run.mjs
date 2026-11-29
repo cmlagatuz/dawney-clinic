@@ -676,7 +676,13 @@ try{
  }))
  await run('network-retry',()=>browser(async u=>{
   mark('network-baseline-queue')
-  await signIn(u,'receptionist');await ops(u,bookDay);await u.exactRow('.ops-visit',concern)
+  await signIn(u,'receptionist');await ops(u,bookDay)
+  const original=await u.exactRow('.ops-visit',concern)
+  const sameContext='location.pathname==="/app/ops"&&document.querySelector(\'[aria-label="Branch selection"]\')?.dataset.selectedBranch==='+q(p.branchId)+'&&document.querySelector(".ops-toolbar input[type=date]")?.value==='+q(bookDay)+'&&document.querySelector("#main-content")?.innerText.includes("Signed in as Receptionist")'
+  assert.equal(await u.b.value(sameContext),true)
+  assert.equal(await u.b.value(original+'.innerText.toLowerCase().includes("confirmed")'),true)
+  const transitions=await u.requests('/rest/v1/rpc/transition_staff_appointment')
+  const bookings=await u.requests('/rest/v1/rpc/request_service_appointment')
   // Browser transport disconnect, no response interception and no writes.
   // This is a real client network failure; it does NOT prove post-commit loss.
   mark('network-disconnect')
@@ -686,14 +692,21 @@ try{
    await u.clickSel('button[aria-label="Refresh authorized branch appointments and counts"]')
    await u.wait('!document.querySelector(".ops-visit")&&!!document.querySelector(".ops-failure")',30000)
    assert.equal(await u.b.value('!document.body.innerText.includes('+q(concern)+')'),true)
+   // A transport failure is not evidence of revoked staff access. Require
+   // the explicit network retry state, not any generic failure/denial card.
+   assert.equal(await u.b.value('document.querySelector(".ops-failure h2")?.textContent==="Cannot reach the clinic database"&&!!document.querySelector(".ops-failure button:not(:disabled)")'),true)
    await u.shot('operations-network-unavailable')
   }catch(error){activeDiagnostic.failure(error);throw error}finally{await activeDiagnostic.step('network-restore',()=>u.b.send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1}))}
   mark('network-retry')
-  const retry=await u.b.value('!!document.querySelector(".ops-failure button")')
-  if(retry)await u.clickSel('.ops-failure button')
-  else await u.click('Recheck staff permissions')
+  await u.clickSel('.ops-failure button')
   mark('network-queue-recovery')
-  await u.exactRow('.ops-visit',concern)
+  // One existing 20s UI wait covers the complete recovery predicate.
+  const rows='Array.from(document.querySelectorAll(".ops-visit")).filter(e=>e.getClientRects().length&&e.innerText.includes('+q(concern)+'))'
+  const recovered=sameContext+'&&!document.querySelector(".ops-failure")&&'+rows+'.length===1&&'+rows+'[0].innerText.toLowerCase().includes("confirmed")'
+  await u.wait(recovered)
+  assert.equal(await u.b.value(recovered),true)
+  assert.equal(await u.requests('/rest/v1/rpc/transition_staff_appointment'),transitions)
+  assert.equal(await u.requests('/rest/v1/rpc/request_service_appointment'),bookings)
  }))
  await run('owner-cancel',()=>browser(async u=>{
   mark('cancel-owner-history')
