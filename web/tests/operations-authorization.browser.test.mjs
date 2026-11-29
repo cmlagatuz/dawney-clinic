@@ -4,6 +4,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {createServer} from 'vite'
 import {fileURLToPath} from 'node:url'
 import {withChromium} from '../../scripts/browser/cdp.mjs'
@@ -147,8 +150,12 @@ async function withPage(fn){
  process.env.VITE_SUPABASE_PUBLISHABLE_KEY='sb_publishable_issue51_offline'
  process.env.VITE_PHASE5A_OPS_UI='true'
  process.env.VITE_STAFF_APPOINTMENT_WRITES_ENABLED='true'
- const vite=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[closedBoundaryFixture()]})
+ // Each fixture owns its optimizer cache; parallel frontend suites must not
+ // invalidate its Vite module graph or trigger a synthetic session reload.
+ const cacheDir=await mkdtemp(join(tmpdir(),'cloud-ops-vite-'))
+ let vite
  try{
+  vite=await createServer({root,cacheDir,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[closedBoundaryFixture()]})
   await vite.listen()
   await withChromium(async b=>{
    await b.send('Network.enable');await b.send('Network.setBlockedURLs',{urls:['https://*','wss://*']})
@@ -156,7 +163,7 @@ async function withPage(fn){
    await fn(b,'http://127.0.0.1:'+vite.httpServer.address().port)
   })
  }finally{
-  await vite.close()
+  try{await vite?.close()}finally{await rm(cacheDir,{recursive:true,force:true})}
   for(const k of ['VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','VITE_PHASE5A_OPS_UI','VITE_STAFF_APPOINTMENT_WRITES_ENABLED'])delete process.env[k]
  }
 }
@@ -178,7 +185,10 @@ const role=role=>main+'?.innerText.includes('+q('Signed in as '+role)+')'
 const complete='[...document.querySelectorAll(".appointment-lifecycle button")].some(e=>e.textContent.trim()==="Complete visit"&&!e.disabled)'
 const noComplete='![...document.querySelectorAll(".appointment-lifecycle button")].some(e=>e.textContent.trim().includes("Complete visit"))'
 async function pickDate(b,date=day){
- await wait(b,'!!'+field)
+ try{await wait(b,'!!'+field)}catch(e){
+  const state=await b.value('({path:location.pathname,rootReady:!!document.querySelector("#root")?.childElementCount,mainReady:!!document.querySelector("#main-content"),failure:!!document.querySelector(".ops-failure"),fixtureReady:!!window.__opsSecurity,auth:window.__opsSecurity?.authReads,member:window.__opsSecurity?.memberReads,branch:window.__opsSecurity?.branchReads,assert:window.__opsSecurity?.assertReads,queue:window.__opsSecurity?.queueReads})').catch(()=>null)
+  console.log('OPERATIONS_AUTH_STARTUP_DIAGNOSTIC '+JSON.stringify(state));throw e
+ }
  assert.equal(await b.value('(()=>{const e='+field+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+q(date)+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return e.value})()'),date)
 }
 async function open(b,o,initialRole='administrator',width=1440,theme='light'){
