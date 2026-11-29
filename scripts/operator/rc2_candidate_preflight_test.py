@@ -10,6 +10,7 @@ import sys
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 from rc2_candidate_preflight import RELEASE,FROZEN,HISTORICAL,LEDGER,blob,historical_packet_verifier
+PREVIOUS_RELEASE="c603861f298828049d7a2b2150fd4e81fd9bb453"
 SCRIPT=ROOT/"scripts/operator/rc2_candidate_preflight.py"
 def git(*args,cwd=ROOT):
     return subprocess.check_output(["git",*args],cwd=cwd,text=True,stderr=subprocess.DEVNULL).strip()
@@ -60,6 +61,8 @@ def main():
                 p=copy.deepcopy(good);p[key]=val;return p
             run(good,"INCORRECT_VERIFIER_BLOB",pin="0"*40)
             run(good,"INCORRECT_PINNED_SOURCE",expected=FROZEN)
+            run(good,"INCORRECT_PINNED_SOURCE",expected=PREVIOUS_RELEASE)
+            run(mutate("source_sha",PREVIOUS_RELEASE),"INCORRECT_EVIDENCE_SOURCE")
             run(good,"WRONG_EVIDENCE_PURPOSE",purpose="operator-reviewed")
             run(good,"WRONG_ENVIRONMENT_CLASSIFICATION",target="production")
             run(mutate("source_sha",FROZEN),"INCORRECT_EVIDENCE_SOURCE")
@@ -70,6 +73,11 @@ def main():
             run(good,"DUPLICATE_EVIDENCE_KEY",raw='{"purpose":"synthetic-regression",'+json.dumps(good)[1:])
             bad=copy.deepcopy(good);del bad["attestations"]["physical_schema"]
             run(bad,"INCOMPLETE_PREREQUISITES")
+            for name in ("owner_scope_approval","independent_backup_verification","independent_destination_capacity","independent_restore_acceptance"):
+                bad=copy.deepcopy(good);del bad["attestations"][name]
+                run(bad,"INCOMPLETE_PREREQUISITES")
+            bad=fixture("production");del bad["attestations"]["staging_acceptance"]
+            run(bad,"INCOMPLETE_PREREQUISITES",target="production")
             bad=copy.deepcopy(good);bad["attestations"]["physical_schema"]["status"]="unverified"
             run(bad,"UNVERIFIED_PREREQUISITE")
             artifact=temp/"physical_schema.txt";data=artifact.read_bytes();artifact.unlink()
@@ -84,7 +92,8 @@ def main():
             git("update-index","--assume-unchanged",str(f.relative_to(work)),cwd=work)
             try:
                 f.write_bytes(data+b"\n// concealed synthetic drift\n")
-                run(good,"UNEXPECTED_SOURCE_BYTES")
+                run(good,"UNEXPECTED_SOURCE_BYTES");f.write_bytes(data)
+                f.chmod(mode|0o100);run(good,"UNEXPECTED_SOURCE_MODE");f.chmod(mode)
             finally:
                 f.write_bytes(data);git("update-index","--no-assume-unchanged",str(f.relative_to(work)),cwd=work)
             print("PASS: historical + exact candidate source and packet negative regression; NO HOSTED OPERATIONS")
