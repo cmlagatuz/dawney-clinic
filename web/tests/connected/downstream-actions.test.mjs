@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {eligibleDates,futureSlot,clinicDay,FUTURE_MARGIN_MS,performLifecycleAction,disabledCommunications,COMMUNICATIONS_LABELS,assertCommunicationsDisabled,selectFutureBooking} from './downstream-actions.mjs'
+import {eligibleDates,futureSlot,clinicDay,FUTURE_MARGIN_MS,RECHECK_MARGIN_MS,assertFutureBooking,performLifecycleAction,disabledCommunications,COMMUNICATIONS_LABELS,assertCommunicationsDisabled,selectFutureBooking} from './downstream-actions.mjs'
 import {ACTION_COPY,STATUS_AFTER} from '../../src/appointments/lifecycle.mjs'
 const options=(...v)=>v.map(value=>({value,disabled:false}))
 const now=Date.parse('2026-11-29T15:55:01Z') // Manila 23:55; tomorrow midnight is too close.
@@ -16,6 +16,17 @@ test('actual enabled UTC grid and date, inclusive margin, reject stale/disabled/
  assert.equal(futureSlot(options(start),'2026-11-30',Date.parse(start)-FUTURE_MARGIN_MS+1),null)
  assert.equal(futureSlot(options(start),'2026-11-29',now),null)
  assert.equal(futureSlot(options('2026-11-29T18:00:00+00:00'),'2026-11-30',now),null)
+})
+test('recheck preserves a two-hour boundary selection across elapsed journey time',async()=>{
+ const start='2026-11-29T18:00:00Z',instant=Date.parse(start),day='2026-11-30'
+ const clock=ms=>({b:{value:async expr=>{assert.equal(expr,'Date.now()');return ms}}})
+ assert.equal(futureSlot(options(start),day,instant-FUTURE_MARGIN_MS),start)
+ await assertFutureBooking(clock(instant-FUTURE_MARGIN_MS+1),day,start)
+ await assertFutureBooking(clock(instant-FUTURE_MARGIN_MS+15*60000),day,start)
+ await assertFutureBooking(clock(instant-RECHECK_MARGIN_MS),day,start)
+ await assert.rejects(()=>assertFutureBooking(clock(instant-RECHECK_MARGIN_MS+1),day,start),/one-hour/)
+ await assert.rejects(()=>assertFutureBooking(clock(instant+1),day,start),/one-hour/)
+ assert.throws(()=>futureSlot(options(start),day,now,0),/boundary/)
 })
 test('six actions match actual panel severity and do not mutate before explicit apply',async()=>{
  for(const action of Object.keys(ACTION_COPY)){

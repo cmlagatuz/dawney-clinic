@@ -7,6 +7,7 @@ const severe=new Set(['decline','no_show','cancel','complete'])
 const transition='/rest/v1/rpc/transition_staff_appointment'
 const scope='.appointment-lifecycle'
 export const FUTURE_MARGIN_MS=2*60*60*1000
+export const RECHECK_MARGIN_MS=60*60*1000
 export function clinicDay(ms){
  assert.ok(Number.isFinite(ms),'invalid clock')
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(ms).map(p=>[p.type,p.value]))
@@ -17,11 +18,12 @@ export function eligibleDates(options,now){
  const days=[...new Set(options.filter(o=>!o.disabled&&/^\d{4}-\d{2}-\d{2}$/.test(o.value)&&o.value>=today).map(o=>o.value))].sort()
  return [...days.filter(d=>d>today),...days.filter(d=>d===today)]
 }
-export function futureSlot(options,day,now){
+export function futureSlot(options,day,now,margin=FUTURE_MARGIN_MS){
+ assert.ok(Number.isFinite(now)&&[FUTURE_MARGIN_MS,RECHECK_MARGIN_MS].includes(margin),'invalid slot selection boundary')
  const eligible=options.filter(o=>{
   const ms=Date.parse(o.value)
   return !o.disabled&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.000)?Z$/.test(o.value)&&Number.isFinite(ms)&&
-   ms>=now+FUTURE_MARGIN_MS&&clinicDay(ms)===day&&ms%300000===0
+   ms>=now+margin&&clinicDay(ms)===day&&ms%300000===0
  }).sort((a,b)=>Date.parse(a.value)-Date.parse(b.value))
  return eligible[0]?.value??null
 }
@@ -53,7 +55,9 @@ export async function selectFutureBooking(u,form,{dateReady=()=>{},slotReady=()=
 }
 export async function assertFutureBooking(u,day,start){
  const now=await u.b.value('Date.now()')
- assert.equal(futureSlot([{value:start,disabled:false}],day,now),start,'selected appointment must retain two-hour future margin')
+ // The initial two-hour margin intentionally reserves time for the journey.
+ // Requiring two hours again after a click would reject a valid boundary slot.
+ assert.equal(futureSlot([{value:start,disabled:false}],day,now,RECHECK_MARGIN_MS),start,'selected appointment must retain one-hour future margin')
 }
 // Resource timing is a browser-side completed-request count, not server
 // mutation proof. The separate runtime collector must still verify the exact
