@@ -84,7 +84,10 @@ test('exact confirmation survives asynchronous refresh, focus, duplicate click a
   await b.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9})
   await b.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9})
   await b.until('(()=>{const e='+byLabel('Recheck my approval')+';e.focus();return document.activeElement===e&&e.matches(":focus-visible")})()')
-  await b.value('document.querySelector('+q(button)+').click();true')
+  // Keyboard/focus may legitimately start a new permission read. Only probe
+  // the disabled control when the newly verified pending view is present.
+  await b.until('(()=>{const e=document.querySelector('+q(button)+');if(!e||!e.disabled||!('+success+'))return false;e.click();return true})()')
+  await confirmed(b)
   assert.equal(await b.value(writeCount),1)
   assert.equal(await b.value('window.__staffConfirm.states['+q(uuid(5))+']'),'pending')
   console.log('STAFF_CONFIRMATION_VIEWPORT_PASS',width,theme)
@@ -165,7 +168,8 @@ test('same-document synthetic Auth account switch discards held old-account pend
  await b.value('window.__staffConfirm.holdNextRead();true');await focus(b);await b.until('window.__staffConfirm.held()')
  await noSuccess(b)
  // Actual AuthProvider/session-change path, using only fixture JWTs and getUser.
- assert.equal(await b.value('(async()=>{const {supabase}=await import("/src/lib/supabase.ts");const {error}=await supabase.auth.setSession(window.__staffConfirm.tokenForOther());return !error})()'),true)
+ const switched=await b.value('(async()=>{const {supabase}=await import("/src/lib/supabase.ts");const {data,error}=await supabase.auth.setSession(window.__staffConfirm.tokenForOther());return {ok:!error&&data.user?.id==='+q(uuid(7))+',errorClass:error?.name??null,status:error?.status??null}})()')
+ assert.equal(switched.ok,true,'synthetic SDK account switch: '+JSON.stringify({errorClass:switched.errorClass,status:switched.status}))
  await b.until(ready+'&&document.querySelector(".sidebar-bottom")?.textContent.includes("fixture-other@example.test")')
  await noSuccess(b)
  await b.value('window.__staffConfirm.release();true');await b.until('window.__staffConfirm.delivered()');await afterFrames(b)

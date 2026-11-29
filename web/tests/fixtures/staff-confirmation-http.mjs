@@ -34,7 +34,7 @@ export function staffConfirmationFixture(){
   tokenForOther(){
    const payload=JSON.parse(atob(initial.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
    const encoded=btoa(JSON.stringify({...payload,sub:B})).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')
-   return {access_token:initial.access_token.split('.')[0]+'.'+encoded+'.synthetic',refresh_token:'synthetic-other'}
+   return {access_token:initial.access_token.split('.')[0]+'.'+encoded+'.'+initial.access_token.split('.')[2],refresh_token:'synthetic-other'}
   }
  }
  window.fetch=async(input,init)=>{
