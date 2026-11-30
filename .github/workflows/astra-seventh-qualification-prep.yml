@@ -1,0 +1,29 @@
+name: ASTRA seventh qualification preparation (offline only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra-seventh-qualification-prep.yml'
+      - 'scripts/ci/seventh_qualification/**'
+      - 'docs/RC2_SEVENTH_QUALIFICATION_PREP.md'
+permissions:
+  contents: read
+jobs:
+  preparation:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/rc2-seventh-qualification-prep-20261129' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Frozen base and preparation-only source scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          python3 -B scripts/ci/seventh_qualification/guard.py preparation
+      - name: Actual local Git and Bash negative fixtures
+        run: python3 -B -m unittest discover -s scripts/ci/seventh_qualification -p 'test_guard.py' -v
+      - name: Historical mandatory TAP gate regression unchanged
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
