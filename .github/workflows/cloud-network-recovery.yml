@@ -1,0 +1,41 @@
+name: CLOUD network recovery browser regression (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/cloud-network-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/cloud/rc2-network-recovery'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Locked existing dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Historical adapter reproduction and independent recovery controls
+        working-directory: web
+        env:
+          CLOUD_NETWORK_EXPECT_LEGACY: '1'
+        run: node --test tests/connected/network-recovery.browser.mjs
+      - name: Existing offline runner checks and fail-closed missing packet
+        run: |
+          set -euo pipefail
+          node --check web/tests/connected/run.mjs
+          node --test web/tests/connected/runtime-guard.test.mjs web/tests/connected/downstream-actions.test.mjs web/tests/connected/pending-checkpoint.test.mjs
+          set +e
+          node web/tests/connected/run.mjs
+          code=$?
+          test "$code" -eq 2
+      - name: Strict build
+        working-directory: web
+        run: npm run build

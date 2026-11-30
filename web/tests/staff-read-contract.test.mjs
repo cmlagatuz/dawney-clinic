@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createClient} from '@supabase/supabase-js'
+import {classifyOpsError} from '../src/ops/ops-model.mjs'
+import {inventoryError} from '../src/inventory/model.mjs'
 import {
   STAFF_ROLES,verifyStaffFromRls,validateClinicUtcWindow,
   queryClinicQueue,queryClinicQueueWindow,queryClinicDashboardCounts
@@ -142,4 +145,122 @@ test('unknown, malformed or denied counts fail closed, not zero',async()=>{
   }
   const denied={code:'42501',message:'permission denied'}
   await assert.rejects(queryClinicDashboardCounts(countsDb({errors:[null,denied,null]})),e=>e===denied)
+})
+
+const safeFailure=(kind,denial='Verified staff session required')=>error=>{
+ const code={network:'STAFF_READ_TRANSIENT',denied:'42501',error:'STAFF_READ_UNVERIFIED'}[kind]
+ const message={network:'Staff authorization network request failed; please retry',denied:denial,error:'Staff authorization could not be verified'}[kind]
+ assert.ok(error instanceof Error);assert.equal(error.kind,kind);assert.equal(error.code,code)
+ assert.equal(error.message,message);assert.equal(error.cause,undefined)
+ assert.deepEqual(Object.keys(error).sort(),['code','kind'])
+ assert.equal(classifyOpsError(error),kind);assert.equal(inventoryError(error),kind)
+ return true
+}
+test('staff-read returned and thrown Auth transport failures are sanitized retryable failures before any membership read',async()=>{
+ for(const error of [new TypeError('Failed to fetch'),{name:'AuthRetryableFetchError',status:0,message:'private fixture detail'},
+  {status:503,message:'private fixture detail'},{message:'NetworkError when attempting to fetch resource.'},
+  {name:'TimeoutError',message:'private fixture detail'}]){
+  for(const thrown of [false,true]){
+   const db=staffDb({authError:error})
+   if(thrown)db.auth.getUser=async()=>{db.calls.push('getUser');throw error}
+   await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('network'))
+   assert.deepEqual(db.calls,['getUser'])
+  }
+ }
+})
+test('staff-read returned and thrown membership transport failures never use successful Auth or stale membership as authority',async()=>{
+ for(const error of [{code:'',message:'TypeError: Failed to fetch',details:'private fixture detail'},new TypeError('Load failed'),
+  {status:504,message:'private fixture detail'}]){
+  for(const thrown of [false,true]){
+   const db=staffDb({memberError:error})
+   if(thrown)db.from=()=>{throw error}
+   await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('network'))
+  }
+ }
+})
+test('staff-read explicit Auth and membership 401/403/42501 denial overrides misleading transport text',async()=>{
+ for(const error of [{status:401,message:'Failed to fetch'},{status:'403',message:'offline'},
+  {code:'42501',message:'network request failed'},{code:'PGRST301',message:'timeout'},
+  {name:'AuthSessionMissingError'},{code:'invalid_token'}]){
+  for(const stage of ['auth','membership']){
+   const db=staffDb(stage==='auth'?{authError:error}:{memberError:error})
+   const denial=stage==='auth'?'Verified staff session required':'Clinic staff access is not approved'
+   await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('denied',denial))
+   if(stage==='auth')assert.deepEqual(db.calls,['getUser'])
+  }
+ }
+ const db=staffDb();db.auth.getUser=async()=>({data:{user:verified(USER_A)},error:null,status:403})
+ await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('denied'))
+})
+test('staff-read unknown errors and malformed response envelopes remain unverified without raw diagnostic or access',async()=>{
+ for(const error of [{code:'UNKNOWN',message:'Failed to fetch'},{message:'private JWT-shaped fixture detail'},
+  {status:500,message:'Failed to fetch'},'Failed to fetch',false,[],{}]){
+  await assert.rejects(verifyStaffFromRls(staffDb({authError:error}),USER_A),safeFailure('error'))
+  await assert.rejects(verifyStaffFromRls(staffDb({memberError:error}),USER_A),safeFailure('error'))
+ }
+ for(const raw of [null,undefined,[],{}, {data:{user:verified(USER_A)}},
+  {data:{user:verified(USER_A)},error:null,status:0},{data:{user:verified(USER_A)},error:null,status:'bogus'}]){
+  const db=staffDb();db.auth.getUser=async()=>raw
+  await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('error'))
+  assert.deepEqual(db.calls,[])
+ }
+})
+test('staff-read wrong account anonymous malformed verification and inactive or forged membership still deny',async()=>{
+ for(const authUser of [verified(USER_B),null,{...verified(USER_A),is_anonymous:true},
+  {...verified(USER_A),is_anonymous:'false'},{...verified(USER_A),email_confirmed_at:true},
+  {...verified(USER_A),email_confirmed_at:'invalid'}]){
+  const db=staffDb({authUser})
+  await assert.rejects(verifyStaffFromRls(db,USER_A),safeFailure('denied'))
+  assert.deepEqual(db.calls,['getUser'])
+ }
+ for(const membership of [null,[],{user_id:USER_B,role:'administrator',is_active:true},
+  {user_id:USER_A,role:'administrator',is_active:'true'},{user_id:USER_A,role:'receptionist',is_active:false},
+  {user_id:USER_A,role:'accountant',is_active:true}]){
+  await assert.rejects(verifyStaffFromRls(staffDb({membership}),USER_A),safeFailure('denied','Clinic staff access is not approved'))
+ }
+})
+test('staff-read actual SDK fetch adapter returns Auth and membership failures separately and revalidates both after recovery',async()=>{
+ // SDK request/response path, not a hosted connection: every HTTP request
+ // intercepted by a closed fixture fetch, no real token/credentials.
+ const calls=[];let authMode='ok',memberMode='ok',actor=USER_A,active=true
+ const url='https://staff-read-fixture.invalid'
+ const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}})
+ const sdk=createClient(url,'synthetic-fixture-key',{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+  global:{fetch:async(input,init)=>{
+   const request=new Request(input,init),u=new URL(request.url)
+   assert.equal(u.origin,url);assert.equal(request.method,'GET')
+   calls.push(u.pathname)
+   if(u.pathname==='/auth/v1/user'){
+    if(authMode==='network')throw new TypeError('Failed to fetch')
+    if(authMode==='denied')return response({code:'bad_jwt',msg:'private fixture detail'},401)
+    return response({...verified(actor),aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}})
+   }
+   if(u.pathname==='/rest/v1/staff_memberships'){
+    assert.equal(u.searchParams.get('user_id'),'eq.'+USER_A)
+    if(memberMode==='network')throw new TypeError('Failed to fetch')
+    if(memberMode==='denied')return response({code:'42501',message:'private fixture detail',details:null,hint:null},403)
+    return response({user_id:actor,role:'receptionist',is_active:active})
+   }
+   throw Error('Unexpected fixture request')
+  }}})
+ // Explicit synthetic token only for the real SDK getUser transport path.
+ // It is never persisted or sent outside this injected fixture.
+ const db={auth:{getUser:()=>sdk.auth.getUser('synthetic-fixture-token')},from:table=>sdk.from(table)}
+ const verify=()=>verifyStaffFromRls(db,USER_A)
+ assert.deepEqual(await verify(),{userId:USER_A,role:'receptionist',isActive:true})
+ calls.length=0;authMode='network'
+ await assert.rejects(verify(),safeFailure('network'));assert.deepEqual(calls,['/auth/v1/user'])
+ authMode='denied';await assert.rejects(verify(),safeFailure('denied'))
+ authMode='ok';memberMode='network';calls.length=0
+ await assert.rejects(verify(),safeFailure('network'))
+ // The pinned PostgREST SDK retries its scoped idempotent GET three times
+ // (observed actual run 46299199317). No adapter retry or cached grant.
+ assert.deepEqual(calls,['/auth/v1/user',...Array(4).fill('/rest/v1/staff_memberships')])
+ memberMode='denied';await assert.rejects(verify(),safeFailure('denied','Clinic staff access is not approved'))
+ memberMode='ok';active=false;await assert.rejects(verify(),safeFailure('denied','Clinic staff access is not approved'))
+ active=true;actor=USER_B;calls.length=0
+ await assert.rejects(verify(),safeFailure('denied'));assert.deepEqual(calls,['/auth/v1/user'])
+ actor=USER_A;calls.length=0
+ assert.deepEqual(await verify(),{userId:USER_A,role:'receptionist',isActive:true})
+ assert.deepEqual(calls,['/auth/v1/user','/rest/v1/staff_memberships'])
 })
