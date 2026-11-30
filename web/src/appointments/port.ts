@@ -23,7 +23,12 @@ export class LifecycleAuthorizationFailure extends Error {
  constructor(error:unknown){
   const e=error!==null&&typeof error==='object'?error as {code?:unknown;status?:unknown;kind?:unknown}:null
   const code=typeof e?.code==='string'?e.code:''
-  const denied=transitionError(error)==='denied'||['PGRST302','42501'].includes(code)||[401,403,'401','403'].includes(e?.status as number|string)
+  // Frozen legacy adapter uses these exact Error messages for denied
+  // membership/session. Keep that historical behavior separate from the
+  // accepted ASTRA closed-code adapter (not integrated by this child).
+  const legacyDenied=error instanceof Error&&['Verified staff identity required',
+    'Verified staff session required','Clinic staff access is not approved'].includes(error.message)
+  const denied=legacyDenied||transitionError(error)==='denied'||['PGRST302','42501'].includes(code)||[401,403,'401','403'].includes(e?.status as number|string)
   const network=!denied&&(code==='STAFF_READ_TRANSIENT'&&e?.kind==='network'||
     (!code||code==='08006')&&(transitionError(error)==='uncertain'||[502,503,504,'502','503','504'].includes(e?.status as number|string)))
   super(denied?'Staff access not authorized':network?'Staff authorization network verification failed':'Staff authorization could not be verified')
