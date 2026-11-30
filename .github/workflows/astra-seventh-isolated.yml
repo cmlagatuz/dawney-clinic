@@ -1,0 +1,93 @@
+name: ASTRA seventh isolated qualification (not admission)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/seventh_isolated/**'
+      - '.github/workflows/astra-seventh-isolated.yml'
+permissions:
+  contents: read
+jobs:
+  frontend:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/seventh-isolated-qualification-20261130' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B scripts/ci/seventh_isolated/check.py source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exact 342 default tests
+        working-directory: web
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.mjs | tee "$RUNNER_TEMP/seventh.tap"
+          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/seventh.tap"
+      - name: Strict synthetic network regression
+        working-directory: web
+        run: |
+          unset CLOUD_NETWORK_EXPECT_LEGACY
+          node --test tests/connected/network-recovery.browser.mjs
+      - working-directory: web
+        run: npm run build
+  booking:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/seventh-isolated-qualification-20261130' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-phase5a-only
+          POSTGRES_DB: phase5a_booking_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d phase5a_booking_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: isolated-phase5a-only
+      PGDATABASE: phase5a_booking_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B scripts/ci/seventh_isolated/check.py source
+      - run: node --test scripts/ci/tests/phase5a-staff-workflow.test.mjs scripts/ci/tests/phase5a-target-guard.test.mjs
+      - run: python3 -B scripts/ci/seventh_isolated/check.py fetch
+      - run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y postgresql-client)
+      - name: Execute unchanged isolated booking-to-queue SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = '127.0.0.1'
+          test "$PGDATABASE" = 'phase5a_booking_ci'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/phase5a_staff_pg17_bootstrap.sql
+          for migration in \
+            supabase/migrations/20261113070302_phase2_core_data_security.sql \
+            supabase/migrations/20261113070834_phase2_index_and_policy_tuning.sql \
+            supabase/migrations/20261113074938_phase2_verified_auth_and_staff_bootstrap.sql \
+            supabase/migrations/20261113095318_phase3_appointment_lifecycle.sql \
+            supabase/migrations/20261113100958_phase3_clinical_storage_policies.sql \
+            supabase/migrations/20261113101626_phase3_staff_membership_audit.sql \
+            supabase/migrations/20261113211600_phase4_taxonomy_attachments.sql \
+            supabase/migrations/20261113211700_phase4_animal_catalog_seed.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/phase5a-integration/chowchow-guard.sql"
+          psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/phase5a-integration/booking.sql"
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/phase5a_staff_booking_rpc_queue.sql
