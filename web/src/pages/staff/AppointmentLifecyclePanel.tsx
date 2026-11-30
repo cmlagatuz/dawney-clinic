@@ -15,7 +15,7 @@ const severe=new Set<AppointmentAction>(['decline','no_show','cancel','complete'
 // Shared ASTRA authorization rejections are different from an ordinary
 // detail or mutation transport failure. Unknown closed-code shapes fail shut.
 const authorizationRejected=(error:unknown)=>error instanceof LifecycleAuthorizationFailure||transitionError(error)==='denied'||
- (error!==null&&typeof error==='object'&&('code' in error&&['STAFF_READ_TRANSIENT','STAFF_READ_UNVERIFIED'].includes(String(error.code))||
+ (error!==null&&typeof error==='object'&&('code' in error&&['STAFF_READ_TRANSIENT','STAFF_READ_UNVERIFIED','PGRST302'].includes(String(error.code))||
   'status' in error&&[401,403,'401','403'].includes(error.status as number|string)))
 const messages:Record<AppointmentFailure|'stale',string>={
  denied:'Staff access or session is no longer authorized. Appointment details have been cleared.',
@@ -35,7 +35,7 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
  const {user}=useAuth()
  const authRef=useRef(user);authRef.current=user
  const port=useMemo(()=>authRef.current?.id===accountId&&role
-   ?createAppointmentLifecyclePort(authRef.current,branchId,role):null,[accountId,branchId,role])
+   ?createAppointmentLifecyclePort(authRef.current,branchId,role,isCurrent):null,[accountId,branchId,role,generationId])
  const mounted=useRef(false), seq=useRef(0),busyRef=useRef(false),ticketRef=useRef<AppointmentTicket|null>(ticket)
  const [read,setRead]=useState<Read>({status:'loading'})
  ticketRef.current=ticket

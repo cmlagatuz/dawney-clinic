@@ -373,6 +373,12 @@ test('CLOUD lifecycle post-detail and linked-encounter authorization failures, o
  assert.equal(await b.value(row(marker)),true);assert.equal(await b.value(complete),false)
  assert.ok(await count(b,'assertReads')>=before+4)
  await noWrites(b)
+ // A post-link branch revocation must remove all private context, even
+ // when an already received detail and held linkage were both valid.
+ await open(b,o);await set(b,'lifecycleHold','encounter');await click(b,'.ops-visit button[aria-label]')
+ const revoked=(await pending(b,1)).find(x=>x.kind==='encounter');assert.ok(revoked)
+ await set(b,'revoked',true);await set(b,'lifecycleHold','none');await release(b,revoked)
+ await wait(b,denied);await noPrivate(b);await noWrites(b)
  // A late rejection from the previous generation must not revoke a new one.
  await open(b,o);await set(b,'lifecycleHold','detail');await click(b,'.ops-visit button[aria-label]')
  const old=(await pending(b,1)).find(x=>x.kind==='detail');assert.ok(old)

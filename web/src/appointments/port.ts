@@ -31,24 +31,25 @@ export class LifecycleAuthorizationFailure extends Error {
   this.code=denied?'42501':network?'STAFF_READ_TRANSIENT':'STAFF_READ_UNVERIFIED'
  }
 }
-export function createAppointmentLifecyclePort(user:User,branchId:string,expectedRole:AppointmentRole):AppointmentLifecyclePort{
+export function createAppointmentLifecyclePort(user:User,branchId:string,expectedRole:AppointmentRole,isCurrent:()=>boolean):AppointmentLifecyclePort{
  async function access():Promise<AppointmentRole>{
   try{
   if(!APPOINTMENT_WRITES_ENABLED)throw missing()
   if(!isUuid(branchId)||!isUuid(user.id))throw denied()
   const db=database()
   const {data,error}=await db.auth.getUser()
-  if(error||!data.user||data.user.id!==user.id||!data.user.email_confirmed_at||data.user.is_anonymous)
+  if(error)throw error
+  if(!data.user||data.user.id!==user.id||!data.user.email_confirmed_at||data.user.is_anonymous)
    throw denied()
   const member=await verifiedStaffSession(user)
-  if(member.userId!==user.id||!member.isActive)throw denied()
+  if(member.userId!==user.id||member.isActive!==true)throw denied()
   if(await assertStaffBranch(user,branchId)!==branchId)throw denied()
   const membership=await listOwnBranchMemberships(user)
   const active=membership.filter(m=>m.user_id===user.id&&m.branch_id===branchId&&m.is_active)
   if(active.length!==1||active[0]?.role!==member.role||member.role!==expectedRole||
     !['administrator','veterinarian','receptionist'].includes(member.role))throw denied()
   const fresh=await verifiedStaffSession(user)
-  if(fresh.userId!==user.id||!fresh.isActive||fresh.role!==member.role)throw denied()
+  if(fresh.userId!==user.id||fresh.isActive!==true||fresh.role!==member.role)throw denied()
   return member.role
   }catch(error){throw new LifecycleAuthorizationFailure(error)}
  }
@@ -90,6 +91,8 @@ export function createAppointmentLifecyclePort(user:User,branchId:string,expecte
   if(detail.branchId!==branchId||!isUuid(detail.id)||!isUuid(requestId)||
    !Number.isSafeInteger(detail.revision)||detail.revision<1||
    !actionsFor(detail.status,role,true,detail.startsAt).includes(action))throw denied()
+  // A generation invalidated during the preflight cannot start a write.
+  if(!isCurrent())throw new LifecycleAuthorizationFailure(Error('Authorization generation changed'))
   const data=await dataStage(async()=>{
    const {data,error}=await database().rpc('transition_staff_appointment',{
     p_appointment:detail.id,p_branch:branchId,p_action:action,
