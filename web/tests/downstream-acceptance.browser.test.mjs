@@ -9,7 +9,7 @@ const q=JSON.stringify
 const branch={branchId:'synthetic-branch',branchLabel:'Synthetic Clinic'}
 const pet={pet:'Synthetic patient',document:'synthetic-health.pdf'}
 const clinical={...branch,day:'2026-11-30',petRef:'123ABC',visitRef:'456DEF',draft:'Synthetic saved draft'}
-const html='<!doctype html><html data-theme="light"><meta charset="utf-8"><style>body{margin:0;background:white;color:#111}.stat,.patient-card,.clinical-chart,.form-card{background:white;color:#111}[data-theme=dark] body,[data-theme=dark] .stat,[data-theme=dark] .patient-card,[data-theme=dark] .clinical-chart,[data-theme=dark] .form-card{background:#111;color:#eee}</style><main id="main-content"></main></html>'
+const html='<!doctype html><html data-theme="light"><meta charset="utf-8"><style>body{margin:0;background:white;color:#111}.stat,.patient-card,.clinical-chart,.form-card{background:white;color:#111}[data-theme=dark] body,[data-theme=dark] .stat,[data-theme=dark] .patient-card,[data-theme=dark] .clinical-chart,[data-theme=dark] .form-card{background:#111;color:#eee}</style><main id="main-content" tabindex="-1"></main></html>'
 async function fixture(fn){
  const server=createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end(html)})
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
@@ -27,7 +27,7 @@ async function fixture(fn){
 const buttons=FINANCE_LABELS.map(label=>'<button disabled>'+label+' · unavailable</button>').join('')
 const finance='<section class="billing-workspace"><h1 id="billing-title">Billing &amp; invoices</h1><div class="billing-branch"><select id="billing-branch"><option value="synthetic-branch">Synthetic Clinic</option></select><span class="billing-muted">Administrator · Synthetic Clinic</span></div><section class="billing-branch-body" aria-label="Synthetic Clinic financial records"><div class="billing-toolbar"><h2>Synthetic Clinic · billing</h2><button>Refresh branch billing</button></div><section class="billing-failure" role="alert"><h2>Billing read service not integrated</h2><p>An approved, branch-scoped billing read API has not been integrated. No invoice, payment amount or receipt can be displayed.</p><div class="billing-actions"><button>Retry authorized read</button><a href="/app/overview">Back to overview</a></div></section></section><div class="billing-actions" aria-label="Unavailable finance workflows">'+buttons+'</div><p class="billing-boundary"><a href="/app/ops">Return to authorized appointment operations</a></p></section>'
 const oldFinance='!!document.querySelector(".billing-actions[aria-label] button")&&Array.from(document.querySelectorAll(".billing-actions[aria-label] button")).every(e=>e.disabled)'
-test('CLOUD downstream finance oracle rejects missing hidden duplicate enabled controls and unauthorized branch',{timeout:90000},async()=>fixture(async({u,open,put})=>{
+test('CLOUD downstream finance oracle rejects missing hidden duplicate enabled controls and unauthorized branch',{timeout:90000},async()=>fixture(async({u,open,put,viewport,theme})=>{
  await open('/app/billing',finance)
  await assertFinanceUnavailable(u,branch)
  for(const mutation of [
@@ -52,6 +52,46 @@ test('CLOUD downstream finance oracle rejects missing hidden duplicate enabled c
   if(!mutation.includes('disabled=false'))assert.equal(await u.b.value(oldFinance),true,'historical oracle accepted incomplete/unauthorized fixture')
   await assert.rejects(()=>assertFinanceUnavailable(u,branch),/must be authorized and settled/)
  }
+ // SOL-FINANCE-SCOPE-02: preserve all five exact legitimate controls,
+ // including native branch selection and both scoped navigation links.
+ // AppLayout places its enabled navigation/header outside main.
+ await put(finance)
+ await u.b.value('document.body.insertAdjacentHTML("afterbegin",\'<aside id="synthetic-shell"><nav><a href="/app/overview">Overview</a></nav><button>Sign out</button></aside><header id="synthetic-topbar"><button>Open navigation</button></header>\');true')
+ for(const [width,height] of [[360,740],[768,900],[1440,900]])for(const name of ['light','dark']){
+  await viewport(width,height);await theme(name)
+  await assertFinanceUnavailable(u,branch)
+ }
+ // Unknown enabled controls outside workspace used to escape the PR170
+ // workspace-only inventory. Prove the old count remains exactly five,
+ // the extra control is in main, and the corrected oracle rejects each.
+ const siblings=[
+  ['beforebegin','<button>Charge card</button>'],
+  ['afterend','<section><button>Collect payment</button></section>'],
+  ['afterend','<a href="/app/billing/charge">Charge card</a>'],
+  ['afterend','<button hidden>Collect payment</button>'],
+  ['afterend','<a style="display:none" href="/app/billing/charge">Charge card</a>'],
+  ['afterend','<button aria-disabled="true">Collect payment</button>'],
+  ['afterend','<button>Refresh branch billing</button>'],
+  ['afterend','<a href="/app/overview">Back to overview</a>']
+ ]
+ const inventory='button,a[href],input,select,textarea,summary,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="switch"],[contenteditable]:not([contenteditable="false"]),[tabindex]'
+ const count=root=>'Array.from(document.querySelector('+q(root)+').querySelectorAll('+q(inventory)+')).filter(e=>!e.matches(":disabled")).length'
+ for(const [position,markup] of siblings){
+  await put(finance)
+  await u.b.value('document.querySelector(".billing-workspace").insertAdjacentHTML('+q(position)+','+q(markup)+');true')
+  assert.equal(await u.b.value(count('.billing-workspace')),5,'PR170 workspace inventory missed the sibling')
+  assert.equal(await u.b.value(count('#main-content')),6,'exact main inventory includes the sibling')
+  await assert.rejects(()=>assertFinanceUnavailable(u,branch),/must be authorized and settled/)
+ }
+ // Real native disable is distinct from hidden or aria-disabled-only.
+ await put(finance+'<button disabled>Collect payment</button>')
+ await assertFinanceUnavailable(u,branch)
+ await put(finance)
+ await u.b.value('document.body.insertAdjacentHTML("beforeend",\'<main id="main-content"></main>\');true')
+ await assert.rejects(()=>assertFinanceUnavailable(u,branch),/must be authorized and settled/)
+ await u.b.value('Array.from(document.querySelectorAll("#main-content")).at(-1).remove();true')
+ await assertFinanceUnavailable(u,branch)
+ console.log('CLOUD_FINANCE_SCOPE_02: 8 sibling negatives, duplicate-main negative, 6 viewport/theme positives, native-disabled and restored positives')
 }))
 const skeleton='<div role="status"><span class="skeleton">Loading</span></div>'
 const overviewBody='<div class="stat-grid">'+['Registered patients','Upcoming visits','Awaiting clinic confirmation'].map((label,i)=>'<div class="stat"><span class="stat-value">'+(i===0?1:0)+'</span><span class="stat-label">'+label+'</span></div>').join('')+'</div>'

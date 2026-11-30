@@ -26,6 +26,9 @@ function inspect(kind,x,financeLabels,statLabels){
  const alerts=all(main,'[role="alert"]')
  const loading=!!main.querySelector('.skeleton')
  if(kind==='finance'){
+  // This route owns one main landmark. Do not accept a second main-content
+  // root, and do not include unrelated sidebar/topbar navigation.
+  if(main.tagName!=='MAIN'||all(document,'#main-content').length!==1)return 'invalid'
   const workspace=exact(main,'.billing-workspace'),title=exact(main,'#billing-title')
   const select=exact(main,'#billing-branch')
   const bar=exact(main,'.billing-branch .billing-muted')
@@ -46,7 +49,9 @@ function inspect(kind,x,financeLabels,statLabels){
   const mutations=all(main,'button').filter(b=>financeLabels.some(label=>text(b)===label||text(b)?.startsWith(label+' ')))
   if(buttons.length!==financeLabels.length||mutations.length!==financeLabels.length)return 'invalid'
   // Identity and scope, not label prefixes, define the complete enabled
-  // control allowlist in the verified unavailable workspace.
+  // control allowlist across the entire verified main-content region.
+  // Inventory hidden and aria-disabled-only elements too: neither is a
+  // native disabled state. The main landmark itself is a focus target.
   const refresh=exact(body,'.billing-toolbar > button')
   const retry=exact(panel,'.billing-actions > button')
   const back=exact(panel,'.billing-actions > a[href="/app/overview"]')
@@ -55,7 +60,7 @@ function inspect(kind,x,financeLabels,statLabels){
   if(allowed.some(e=>!e||!visible(e)||e.matches(':disabled,[aria-disabled="true"]'))||
     text(refresh)!=='Refresh branch billing'||text(retry)!=='Retry authorized read'||
     text(back)!=='Back to overview'||text(ops)!=='Return to authorized appointment operations')return 'invalid'
-  const enabled=all(workspace,'button,a[href],input,select,textarea,summary,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="switch"],[contenteditable]:not([contenteditable="false"]),[tabindex]').filter(e=>!e.matches(':disabled'))
+  const enabled=all(main,'button,a[href],input,select,textarea,summary,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="switch"],[contenteditable]:not([contenteditable="false"]),[tabindex]').filter(e=>!e.matches(':disabled'))
   if(enabled.length!==allowed.length||enabled.some(e=>!allowed.includes(e)))return 'invalid'
   return financeLabels.every(label=>{
    const matches=buttons.filter(b=>text(b)===label+' · unavailable')
