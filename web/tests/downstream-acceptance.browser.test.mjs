@@ -25,22 +25,27 @@ async function fixture(fn){
  })}finally{await new Promise(resolve=>server.close(resolve))}
 }
 const buttons=FINANCE_LABELS.map(label=>'<button disabled>'+label+' · unavailable</button>').join('')
-const finance='<section class="billing-workspace"><h1 id="billing-title">Billing &amp; invoices</h1><div class="billing-branch"><select id="billing-branch"><option value="synthetic-branch">Synthetic Clinic</option></select><span class="billing-muted">Administrator · Synthetic Clinic</span></div><section class="billing-branch-body" aria-label="Synthetic Clinic financial records"><div class="billing-toolbar"><h2>Synthetic Clinic · billing</h2></div><section class="billing-failure" role="alert"><h2>Billing read service not integrated</h2><p>An approved, branch-scoped billing read API has not been integrated. No invoice, payment amount or receipt can be displayed.</p><button>Retry authorized read</button></section></section><div class="billing-actions" aria-label="Unavailable finance workflows">'+buttons+'</div></section>'
+const finance='<section class="billing-workspace"><h1 id="billing-title">Billing &amp; invoices</h1><div class="billing-branch"><select id="billing-branch"><option value="synthetic-branch">Synthetic Clinic</option></select><span class="billing-muted">Administrator · Synthetic Clinic</span></div><section class="billing-branch-body" aria-label="Synthetic Clinic financial records"><div class="billing-toolbar"><h2>Synthetic Clinic · billing</h2><button>Refresh branch billing</button></div><section class="billing-failure" role="alert"><h2>Billing read service not integrated</h2><p>An approved, branch-scoped billing read API has not been integrated. No invoice, payment amount or receipt can be displayed.</p><div class="billing-actions"><button>Retry authorized read</button><a href="/app/overview">Back to overview</a></div></section></section><div class="billing-actions" aria-label="Unavailable finance workflows">'+buttons+'</div><p class="billing-boundary"><a href="/app/ops">Return to authorized appointment operations</a></p></section>'
 const oldFinance='!!document.querySelector(".billing-actions[aria-label] button")&&Array.from(document.querySelectorAll(".billing-actions[aria-label] button")).every(e=>e.disabled)'
 test('CLOUD downstream finance oracle rejects missing hidden duplicate enabled controls and unauthorized branch',{timeout:90000},async()=>fixture(async({u,open,put})=>{
  await open('/app/billing',finance)
  await assertFinanceUnavailable(u,branch)
  for(const mutation of [
-  'document.querySelector(".billing-actions").innerHTML="<button disabled>Create estimate · unavailable</button>"',
-  'document.querySelector(".billing-actions").style.visibility="hidden"',
-  'document.querySelector(".billing-actions").style.opacity="0"',
-  'document.querySelector(".billing-actions").append(document.querySelector(".billing-actions button").cloneNode(true))',
-  'document.querySelector(".billing-actions button").disabled=false',
+  'document.querySelector(".billing-actions[aria-label]").innerHTML="<button disabled>Create estimate · unavailable</button>"',
+  'document.querySelector(".billing-actions[aria-label]").style.visibility="hidden"',
+  'document.querySelector(".billing-actions[aria-label]").style.opacity="0"',
+  'document.querySelector(".billing-actions[aria-label]").append(document.querySelector(".billing-actions[aria-label] button").cloneNode(true))',
+  'document.querySelector(".billing-actions[aria-label] button").disabled=false',
   'document.querySelector("#billing-branch option").value="other-branch"',
   'document.querySelector(".billing-muted").textContent="Receptionist · Synthetic Clinic"',
   'document.querySelector(".billing-failure h2").textContent="Financial access denied"',
   'document.querySelector(".billing-branch-body").remove();document.querySelector(".billing-branch").remove()',
-  'document.querySelector(".billing-workspace").append(Object.assign(document.createElement("button"),{textContent:"Send receipt"}))'
+  'document.querySelector(".billing-workspace").append(Object.assign(document.createElement("button"),{textContent:"Send receipt"}))',
+  'document.querySelector(".billing-workspace").append(Object.assign(document.createElement("button"),{textContent:"Charge card"}))',
+  'document.querySelector(".billing-branch-body").append(Object.assign(document.createElement("button"),{textContent:"Collect payment"}))',
+  'document.querySelector(".billing-workspace").append(Object.assign(document.createElement("a"),{textContent:"Charge card",href:"/app/billing/charge"}))',
+  'document.querySelector(".billing-workspace").append(document.querySelector(".billing-toolbar button").cloneNode(true))',
+  'document.querySelector(".billing-toolbar button").remove()'
  ]){
   await put(finance)
   await u.b.value(mutation+';true')

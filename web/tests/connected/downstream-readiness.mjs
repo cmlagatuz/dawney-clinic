@@ -39,11 +39,24 @@ function inspect(kind,x,financeLabels,statLabels){
    select.selectedOptions.length!==1||select.selectedOptions[0].disabled||text(select.selectedOptions[0])!==x.branchLabel||
    text(bar)!=='Administrator · '+x.branchLabel||!body||body.getAttribute('aria-label')!==x.branchLabel+' financial records'||
    text(exact(body,'.billing-toolbar h2'))!==x.branchLabel+' · billing'||!expectedPanel||alerts.length!==1)return 'invalid'
+  if(!workspace.contains(body)||!workspace.contains(select))return 'invalid'
   const group=exact(workspace,'.billing-actions[aria-label="Unavailable finance workflows"]')
   if(!group)return 'invalid'
   const buttons=all(group,'button')
   const mutations=all(main,'button').filter(b=>financeLabels.some(label=>text(b)===label||text(b)?.startsWith(label+' ')))
   if(buttons.length!==financeLabels.length||mutations.length!==financeLabels.length)return 'invalid'
+  // Identity and scope, not label prefixes, define the complete enabled
+  // control allowlist in the verified unavailable workspace.
+  const refresh=exact(body,'.billing-toolbar > button')
+  const retry=exact(panel,'.billing-actions > button')
+  const back=exact(panel,'.billing-actions > a[href="/app/overview"]')
+  const ops=exact(workspace,'.billing-boundary > a[href="/app/ops"]')
+  const allowed=[select,refresh,retry,back,ops]
+  if(allowed.some(e=>!e||!visible(e)||e.matches(':disabled,[aria-disabled="true"]'))||
+    text(refresh)!=='Refresh branch billing'||text(retry)!=='Retry authorized read'||
+    text(back)!=='Back to overview'||text(ops)!=='Return to authorized appointment operations')return 'invalid'
+  const enabled=all(workspace,'button,a[href],input,select,textarea,summary,[role="button"],[role="link"],[role="menuitem"],[role="checkbox"],[role="switch"],[contenteditable]:not([contenteditable="false"]),[tabindex]').filter(e=>!e.matches(':disabled'))
+  if(enabled.length!==allowed.length||enabled.some(e=>!allowed.includes(e)))return 'invalid'
   return financeLabels.every(label=>{
    const matches=buttons.filter(b=>text(b)===label+' · unavailable')
    return matches.length===1&&mutations.includes(matches[0])&&visible(matches[0])&&matches[0].matches(':disabled')

@@ -32,7 +32,7 @@ function securityFixture(){
   service_id:uuid(3),starts_at:'2026-11-21T04:30:00Z',ends_at:'2026-11-21T05:00:00Z',
   status:'checked_in',concern:'Synthetic authorization generation A',lifecycle_revision:3}
  const rowB={...row,id:uuid(21),pet_id:uuid(22),owner_id:uuid(23),concern:'Synthetic authorization generation B'}
- const fixture=window.__opsSecurity={role:qs.get('initial-role')||'administrator',fault:'none',hold:false,holds:[],closedFault:null,
+ const fixture=window.__opsSecurity={role:qs.get('initial-role')||'administrator',fault:'none',hold:false,holds:[],closedFault:null,lifecycleHold:'none',skipFault:0,lifecycleFaultHits:0,
   closedHits:0,authReads:0,memberReads:0,branchReads:0,assertReads:0,queueReads:0,countReads:0,detailReads:0,encounterReads:0,
   authFailures:0,memberFailures:0,writes:0,unexpected:0,revoked:false,active:A,marker:row.concern,
   release(id){const h=this.holds.find(x=>x.id===id);if(!h||h.released)throw Error('Invalid synthetic barrier');h.released=true;h.resolve()},
@@ -55,7 +55,7 @@ function securityFixture(){
  const actor=req=>{try{return JSON.parse(atob(req.headers.get('authorization').split(' ')[1].split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub}catch{return null}}
  const role=id=>id===B?'receptionist':fixture.role
  async function held(kind,id,from,data){
-  if(fixture.hold){
+  if(fixture.hold||fixture.lifecycleHold===kind){
    let resolve
    const gate=new Promise(r=>{resolve=r})
    fixture.holds.push({id:fixture.holds.length+1,kind,actor:id,from,resolve,released:false})
@@ -66,6 +66,8 @@ function securityFixture(){
  function authorizationFault(stage){
   const f=fixture.fault
   if(!f.startsWith(stage+':'))return null
+  if(fixture.skipFault>0){fixture.skipFault--;return null}
+  if(stage==='assert'||stage==='branch')fixture.lifecycleFaultHits++
   if(stage==='auth')fixture.authFailures++;else fixture.memberFailures++
   const mode=f.slice(stage.length+1)
   if(mode==='throw')throw TypeError('Failed to fetch')
@@ -108,6 +110,7 @@ function securityFixture(){
    if(path.endsWith('assert_staff_branch')){
     fixture.assertReads++
     if(fixture.fault==='assert:network')return reply({message:'Failed to fetch'},503)
+    const fail=authorizationFault('assert');if(fail)return fail
     return reply(branch)
    }
    fixture.countReads++
@@ -119,7 +122,8 @@ function securityFixture(){
    const record=id===B?rowB:{...row,concern:fixture.marker}
    if((u.searchParams.get('select')||'').includes('lifecycle_revision')){
     fixture.detailReads++
-    return reply(u.searchParams.get('id')==='eq.'+record.id?record:null)
+    if(fixture.fault==='detail:network')return reply({message:'Failed to fetch'},503)
+    return held('detail',id,'',u.searchParams.get('id')==='eq.'+record.id?record:null)
    }
    const bounds=u.searchParams.getAll('starts_at'),from=bounds.find(x=>x.startsWith('gte.'))?.slice(4),to=bounds.find(x=>x.startsWith('lt.'))?.slice(3)
    if(!from||!to){fixture.unexpected++;return reply({code:'42501',message:'Window required'},403)}
@@ -129,7 +133,8 @@ function securityFixture(){
   }
   if(path==='/rest/v1/branch_encounters'){
    fixture.encounterReads++
-   return reply(role(id)==='receptionist'?[]:[{id:uuid(30)}])
+   if(fixture.fault==='encounter:network')return reply({message:'Failed to fetch'},503)
+   return held('encounter',id,'',role(id)==='receptionist'?[]:[{id:uuid(30)}])
   }
   return base(input,init)
  }
@@ -329,4 +334,73 @@ test('CLOUD Operations actual SDK Auth and membership failures before and after 
  await wait(b,denied);await noPrivate(b)
  await wait(b,branch+'!=='+q(uuid(1)))
  await noWrites(b)
+}))
+
+test('CLOUD lifecycle-only raw branch and membership authorization failures revoke settled Operations generation',{timeout:180000},()=>withPage(async(b,o)=>{
+ // Only arm after the day and counts are fully settled. No shared-reader
+ // injection is armed: the actual SDK exercises access() in lifecycle port.
+ for(const [fault,skip,expect] of [
+  ['assert:return',0,network],['branch:throw',0,network],
+  ['assert:unknown',0,unverified],['branch:malformed',0,unverified],
+  ['assert:throw',2,network],['branch:return',2,network]
+ ]){
+  await open(b,o)
+  await set(b,'skipFault',skip);await set(b,'fault',fault)
+  await click(b,'.ops-visit button[aria-label]')
+  await wait(b,expect);await noPrivate(b)
+  assert.ok(await count(b,'lifecycleFaultHits')>0)
+  assert.equal(await count(b,'detailReads'),skip?1:0)
+  assert.equal(await count(b,'encounterReads'),0)
+  await set(b,'fault','none');await retry(b);await recovered(b,'Administrator')
+  await wait(b,complete);await noWrites(b)
+ }
+}))
+test('CLOUD lifecycle post-detail and linked-encounter authorization failures, ordinary read isolation and stale generations',{timeout:180000},()=>withPage(async(b,o)=>{
+ for(const [kind,fault,expect] of [['detail','branch:return',network],['encounter','assert:unknown',unverified]]){
+  await open(b,o,'administrator',768,'dark')
+  await set(b,'lifecycleHold',kind);await click(b,'.ops-visit button[aria-label]')
+  const h=(await pending(b,1)).find(x=>x.kind===kind);assert.ok(h)
+  await set(b,'fault',fault);await set(b,'lifecycleHold','none');await release(b,h)
+  await wait(b,expect);await noPrivate(b)
+  await set(b,'fault','none');await retry(b);await recovered(b,'Administrator')
+  await wait(b,complete);await noWrites(b)
+ }
+ // A failed actual data endpoint is isolated only after fresh access.
+ await open(b,o);await set(b,'fault','encounter:network')
+ const before=await count(b,'assertReads')
+ await click(b,'.ops-visit button[aria-label]')
+ await wait(b,'document.querySelector(".appointment-lifecycle")?.innerText.includes("Unable to verify the encounter")')
+ assert.equal(await b.value(row(marker)),true);assert.equal(await b.value(complete),false)
+ assert.ok(await count(b,'assertReads')>=before+4)
+ await noWrites(b)
+ // A late rejection from the previous generation must not revoke a new one.
+ await open(b,o);await set(b,'lifecycleHold','detail');await click(b,'.ops-visit button[aria-label]')
+ const old=(await pending(b,1)).find(x=>x.kind==='detail');assert.ok(old)
+ await set(b,'lifecycleHold','none');await refresh(b);await recovered(b,'Administrator')
+ await wait(b,complete)
+ await set(b,'fault','assert:unknown');await release(b,old)
+ await wait(b,'window.__opsSecurity.lifecycleFaultHits>0')
+ await set(b,'fault','none')
+ await b.value('new Promise(r=>setTimeout(()=>r(true),500))')
+ assert.equal(await b.value(row(marker)),true);assert.equal(await b.value(complete),true)
+ await noWrites(b)
+ // Old account A's linked read cannot alter B's fresh account context.
+ await open(b,o);await set(b,'lifecycleHold','encounter');await click(b,'.ops-visit button[aria-label]')
+ const stale=(await pending(b,1)).find(x=>x.kind==='encounter');assert.ok(stale)
+ await set(b,'lifecycleHold','none')
+ assert.equal(await b.value('(async()=>{const {supabase}=await import("/src/lib/supabase.ts");const {data,error}=await supabase.auth.setSession(window.__opsSecurity.switchToken());return !error&&data.user?.id==='+q(uuid(7))+'})()'),true)
+ await wait(b,role('Receptionist')+'&&!!'+field);await pickDate(b);await wait(b,row(markerB))
+ await release(b,stale);await b.value('new Promise(r=>setTimeout(()=>r(true),500))')
+ assert.equal(await b.value(row(markerB)),true);assert.equal(await b.value(row(marker)),false)
+ assert.equal(await b.value(complete),false);await noWrites(b)
+}))
+test('CLOUD lifecycle mutation pre-authorization failure retains original ticket without sending or replaying RPC',{timeout:120000},()=>withPage(async(b,o)=>{
+ await open(b,o,'administrator',360,'dark');await select(b);await label(b,'Complete visit')
+ await wait(b,'!!document.querySelector(".lifecycle-confirm")')
+ await set(b,'fault','assert:return');await label(b,'Apply Complete visit')
+ await wait(b,network);await noPrivate(b);await noWrites(b)
+ await set(b,'fault','none');await retry(b);await recovered(b,'Administrator')
+ await wait(b,"!!document.querySelector('[aria-label=\"Original appointment operation\"]')")
+ assert.equal(await b.value('[...document.querySelectorAll(".appointment-lifecycle button")].some(e=>e.textContent==="Retry same request"&&!e.disabled)'),true)
+ assert.equal(await b.value(complete),false);await noWrites(b)
 }))
