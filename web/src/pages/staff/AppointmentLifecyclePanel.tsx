@@ -52,6 +52,11 @@ export function AppointmentLifecyclePanel({row,role,branchId,accountId,ticket,se
   if(!row||!role||!port||!APPOINTMENT_WRITES_ENABLED||!isCurrent()){setRead({status:'loading'});setConfirm(null);return}
   setRead({status:'loading'})
   void (async()=>{
+   // A cancelled effect (including React development replay) must not start
+   // a duplicate preflight. Once started, auth failures still reach the
+   // originating generation even if the row is no longer selected.
+   await Promise.resolve()
+   if(current!==seq.current||!mounted.current||!isCurrent())return
    try{
     const d=await port.read(row)
     if(current!==seq.current||!mounted.current||!isCurrent())return

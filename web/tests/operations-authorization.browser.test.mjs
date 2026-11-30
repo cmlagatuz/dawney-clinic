@@ -55,7 +55,7 @@ function securityFixture(){
  const actor=req=>{try{return JSON.parse(atob(req.headers.get('authorization').split(' ')[1].split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub}catch{return null}}
  const role=id=>id===B?'receptionist':fixture.role
  async function held(kind,id,from,data){
-  if(fixture.hold||fixture.lifecycleHold===kind){
+  if(fixture.hold&&['queue','counts'].includes(kind)||fixture.lifecycleHold===kind){
    let resolve
    const gate=new Promise(r=>{resolve=r})
    fixture.holds.push({id:fixture.holds.length+1,kind,actor:id,from,resolve,released:false})
