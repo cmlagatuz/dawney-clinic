@@ -124,5 +124,6 @@ export function useOpsData(port: OpsReadPort | null, accountId:string, date: str
     setDay(loadingDay);setCounts(loadingCounts);setWeek({})
     setNonce(n=>n+1)
   },[])
-  return {session,day:ok?day:loadingDay,counts:ok?counts:loadingCounts,week:ok?week:{},reload,invalidate}
+  const isCurrent=()=>ok&&authorityCurrent(renderedGeneration)
+  return {session,day:ok?day:loadingDay,counts:ok?counts:loadingCounts,week:ok?week:{},reload,invalidate,isCurrent,generationId:renderedGeneration}
 }
