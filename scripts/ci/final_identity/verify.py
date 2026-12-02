@@ -98,7 +98,15 @@ def real():
     pins = json.loads(PINS_FILE.read_text(encoding="utf-8"))
     head = pins["authority_commit"]
     require(git("rev-parse", "HEAD") != head, "CHILD_EXPECTED")
-    require(git("rev-parse", "HEAD^") == head, "CHILD_PARENT")
+    require(git("merge-base", "HEAD", head) == head, "CHILD_ANCESTRY")
+    commits = git("rev-list", "--first-parent", "--reverse", head+"..HEAD").splitlines()
+    require(1 <= len(commits) <= 8, "CHILD_COMMIT_BOUND")
+    previous = head
+    for commit in commits:
+        require(git("rev-list", "--parents", "-n", "1", commit) == commit+" "+previous,
+                "CHILD_LINEAR_HISTORY")
+        previous = commit
+    require(previous == git("rev-parse", "HEAD"), "CHILD_HEAD")
     allowed = {
         "scripts/ci/final_identity/reviewed_pr174.json",
         "scripts/ci/final_identity/verify.py",
