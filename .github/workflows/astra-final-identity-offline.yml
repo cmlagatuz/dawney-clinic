@@ -1,0 +1,62 @@
+name: ASTRA-004 immutable identity and offline Phase 3 equivalent (not admission)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/final_identity/**'
+      - '.github/workflows/astra-final-identity-offline.yml'
+      - 'docs/ASTRA004_IDENTITY_HANDOFF.md'
+permissions:
+  contents: read
+jobs:
+  immutable-review:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/004-offline-identity-binding-20261202' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Synthetic positive and negative identity fixtures
+        run: python3 -B scripts/ci/final_identity/test_verify.py
+      - name: Exact immutable source provenance (NOT admission)
+        run: python3 -B scripts/ci/final_identity/verify.py verify
+  phase3-offline-equivalent:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/004-offline-identity-binding-20261202' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Phase3 equivalent reproducible dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Phase3 equivalent exact 342-name frontend qualification
+        run: |
+          set -euo pipefail
+          npm test | tee "$RUNNER_TEMP/astra004.tap"
+          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/astra004.tap"
+      - name: Phase3 equivalent smoke syntax
+        run: node --check tests/integration/smoke.mjs
+      - name: Phase3 equivalent typecheck and Vite build
+        run: npm run build
+      - name: Phase3 equivalent bundle credentials absence
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' dist; then
+            echo "Credential marker found in offline bundle"
+            exit 1
+          fi
+          test -s dist/index.html
