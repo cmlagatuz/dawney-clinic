@@ -34,7 +34,7 @@ def validate(pins, authority=None, tree_rows=None, names=None, phase3=None):
     require(isinstance(pins, dict) and pins.get("schema") == 1, "SCHEMA")
     head, tree, web = (pins.get(k) for k in ("authority_commit", "authority_tree", "web_tree"))
     require(all(valid_sha(s) for s in (head, tree, web)), "MISSING_IDENTITY")
-    require(isinstance(authority, dict), "AUTHORITY_MISSING")
+    require(isinstance(authority, dict) and bool(authority), "AUTHORITY_MISSING")
     require(authority.get("sha") == head, "HEAD_IDENTITY")
     require(authority.get("tree") == tree, "TREE_IDENTITY")
     require(authority.get("web") == web, "WEB_IDENTITY")
