@@ -8,7 +8,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const SHA=/^[a-f0-9]{40}$/
 const RUN=/^[a-z0-9-]{8,32}$/
 const CONTROL=/^[a-f0-9]{32}$/
-const AUDIT_DECIMAL=/^[1-9][0-9]{0,18}(?![\\s\\S])/
+const AUDIT_DECIMAL=/^[1-9][0-9]{0,18}(?![\s\S])/
 export const isAuditReceiptId=value=>typeof value==='string'&&AUDIT_DECIMAL.test(value)&&
  BigInt(value)<=9223372036854775807n
 const fail=(message)=>{throw Error('ASTRA008_BLOCKED:'+message)}
