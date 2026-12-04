@@ -183,6 +183,7 @@ test('receipt with wrong nonce rejected despite HTTP 200',async()=>{
            appointmentId:ID.appointmentId,petId:ID.petId,receiptId:'2',
            revision:1,writeCount:1,auditCount:1,persisted:true}
   }))
+  bindAndAttest(f,controller)
   await controller.armCommittedResponseLoss(ID,ID.requestId)
   await assert.rejects(controller.verifySingleClinicalWrite(ID,ID.requestId),/RECEIPT_NOT_INDEPENDENT/)
  }finally{f.cleanup()}
