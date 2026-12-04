@@ -64,8 +64,10 @@ class RealAdapterContract(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name)
-        self.root.chmod(0o700)
+        parent=Path(self.temp.name)
+        parent.chmod(0o700)
+        self.root=parent/"custody"
+        self.root.mkdir(mode=0o700)
         self.pg=FakePg()
         self.http=FakePostgrest(self.pg)
         self.bridge=FaultBridge("astra007-test",self.pg,self.http,
