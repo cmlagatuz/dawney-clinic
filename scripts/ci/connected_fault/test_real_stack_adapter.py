@@ -34,6 +34,14 @@ class FakePg:
         return self.live and actor==A and session==S
     def appointment_exists(self,identity):return identity["appointmentId"]==V
     def journal(self,identity):return dict(self.row)
+    def nonce_usage(self,actor,nonce):
+        if actor!=A or nonce not in (N,A):return {"requestCount":0,"auditCount":0}
+        return {"requestCount":self.row["writeCount"],
+                "auditCount":self.row["auditCount"]}
+    @staticmethod
+    def nonce_unused(row):
+        return (type(row.get("requestCount")) is int and type(row.get("auditCount")) is int
+                and row["requestCount"]==0 and row["auditCount"]==0)
     def revoke(self,actor,session):
         self.live=False
         self.transitions.append("revoke")
@@ -115,6 +123,127 @@ class RealAdapterContract(unittest.TestCase):
         identity=dict(IDENT,beforeRevision=True)
         self.err("CONTROL_IDENTITY",self.bridge.arm,"postcommit-loss",identity,3)
 
+    def test_sol_p2_previous_committed_nonce_fresh_control_refused(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        self.err("REQUEST_ALREADY_RESERVED",self.bridge.arm,
+                 "postcommit-loss",dict(IDENT),3)
+        self.assertEqual(self.http.calls,[POSTCOMMIT])
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),1)
+
+    def test_preexisting_committed_journal_denied_at_arm(self):
+        self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                     "draftId":P,"receiptId":V}
+        self.err("REQUEST_ALREADY_COMMITTED",self.bridge.arm,
+                 "postcommit-loss",dict(IDENT),3)
+        self.assertEqual(self.bridge.controls,{})
+        self.assertEqual(self.http.calls,[])
+
+    def test_other_branch_prior_same_actor_nonce_denied(self):
+        old=dict(IDENT)
+        self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                     "draftId":P,"receiptId":V}
+        self.err("REQUEST_ALREADY_COMMITTED",self.bridge.arm,
+                 "postcommit-loss",old,3)
+
+    def test_duplicate_nonce_reserved_after_restart_same_custody(self):
+        c=self.arm()
+        recreated=FaultBridge("astra007-test",self.pg,self.http,
+            "sb_publishable_synthetic-only",self.root,"a"*40)
+        self.err("REQUEST_ALREADY_RESERVED",recreated.arm,
+                 "postcommit-loss",dict(IDENT),3)
+        self.assertEqual(len(list(self.root.glob("reserved-*"))),1)
+
+    def test_preexisting_commit_between_arm_and_dispatch_denied(self):
+        c=self.arm()
+        self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                     "draftId":P,"receiptId":V}
+        self.err("REQUEST_ALREADY_COMMITTED",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.http.calls,[])
+        self.assertFalse(list(self.root.glob("*commit-ack-lost.json")))
+
+    def test_concurrent_arming_one_reservation_only(self):
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            fs=[pool.submit(self.bridge.arm,"postcommit-loss",dict(IDENT),3)
+                for _ in range(12)]
+        winners=[f.result() for f in fs if not f.exception()]
+        losers=[f.exception() for f in fs if f.exception()]
+        self.assertEqual(len(winners),1)
+        self.assertEqual(len(losers),11)
+        self.assertTrue(all(isinstance(e,Blocked) for e in losers))
+
+    def test_concurrent_dispatch_one_real_rpc_and_one_fault_event(self):
+        import concurrent.futures
+        c=self.arm()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            fs=[pool.submit(self.bridge.write,c,self.raw,jwt()) for _ in range(12)]
+        self.assertEqual(sum(f.exception() is None for f in fs),1)
+        self.assertEqual(len(self.http.calls),1)
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),1)
+
+    def test_response_after_control_ttl_cannot_claim_new_fault(self):
+        c=self.arm(ttl=1)
+        orig=self.http.request
+        def expire_then_return(path,body,auth,key):
+            result=orig(path,body,auth,key)
+            self.bridge.controls[c]["expires"]=time.monotonic()-1
+            return result
+        self.http.request=expire_then_return
+        self.err("CONTROL_EXPIRED_DURING_DISPATCH",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"unknown")
+        self.assertEqual(self.pg.row["writeCount"],1)
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),0)
+
+    def test_unknown_commit_outcome_no_false_fault_event(self):
+        c=self.arm()
+        def timed_out(*args):
+            self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                         "draftId":P,"receiptId":V}
+            raise Blocked(503,"ISOLATED_POSTGREST_UNAVAILABLE")
+        self.http.request=timed_out
+        self.err("ISOLATED_POSTGREST_UNAVAILABLE",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"unknown")
+        self.err("CONTROL_USED",self.bridge.write,c,self.raw,jwt())
+        self.err("RECEIPT_CONTROL_NOT_CONSUMED",self.bridge.receipt,c)
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),0)
+
+    def test_consumed_or_expired_never_arms_same_nonce_again(self):
+        c=self.arm(ttl=1)
+        self.bridge.write(c,self.raw,jwt())
+        self.err("REQUEST_ALREADY_RESERVED",self.bridge.arm,"postcommit-loss",dict(IDENT),3)
+        # Distinct isolated bridge where control expires before dispatch.
+        other=dict(IDENT,requestId=A)
+        self.pg.row={"writeCount":0,"auditCount":0,"revision":None,
+                     "draftId":None,"receiptId":None}
+        d=self.bridge.arm("postcommit-loss",other,1)["controlId"]
+        self.bridge.controls[d]["expires"]=time.monotonic()-1
+        raw=self.raw.replace(N.encode(),A.encode())
+        self.err("CONTROL_EXPIRED",self.bridge.write,d,raw,jwt())
+        self.err("REQUEST_ALREADY_RESERVED",self.bridge.arm,"postcommit-loss",other,3)
+
+    def test_missing_second_event_even_if_duplicate_record_invoked(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        self.err("DUPLICATE_CUSTODY_EVENT",self.bridge.record,c,
+                 "commit-ack-lost",{"requestId":N})
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),1)
+
+    def test_tampered_receipt_identifier_rejected(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        self.pg.row["receiptId"]=A
+        self.err("RECEIPT_UNVERIFIED",self.bridge.receipt,c)
+
+    def test_tampered_receipt_revision_rejected(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        path=self.root/("astra007-"+c+"-commit-ack-lost.json")
+        event=json.loads(path.read_text())
+        event["revision"]=17
+        path.write_text(json.dumps(event))
+        self.err("RECEIPT_UNVERIFIED",self.bridge.receipt,c)
+
     def test_same_control_reused_refuses_without_second_rpc(self):
         c=self.arm();self.bridge.write(c,self.raw,jwt())
         self.err("CONTROL_USED",self.bridge.write,c,self.raw,jwt())
@@ -122,8 +251,9 @@ class RealAdapterContract(unittest.TestCase):
     def test_journal_unknown_refuses_before_ack_loss(self):
         c=self.arm()
         self.pg.journal=lambda identity:{"writeCount":2,"auditCount":2,"revision":1,"draftId":P}
-        self.err("PG_RECEIPT_NOT_PROVEN",self.bridge.write,c,self.raw,jwt())
-        self.assertEqual(self.bridge.evidence(c)["state"],"consumed")
+        self.err("REQUEST_ALREADY_COMMITTED",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"armed")
+        self.assertEqual(self.http.calls,[])
     def test_rpc_error_refuses_no_fake_commit(self):
         c=self.arm();self.http.status=403
         self.err("CLINICAL_RPC_DID_NOT_COMMIT",self.bridge.write,c,self.raw,jwt())
