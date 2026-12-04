@@ -17,7 +17,7 @@ import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
 import {FAULT_IDS,faultResultRows,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
-import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation,authorizeObservedBrowserNonce} from './fault-controller.mjs'
+import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation,authorizeObservedBrowserNonce,verifySignedHeldReadiness} from './fault-controller.mjs'
 import {withFaultChromium} from './fault-chromium.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
@@ -913,9 +913,12 @@ try{
   // ASTRA-009 starts with requestId:null; the real React-generated nonce is
   // authorized by an independent Ed25519 signer while the POST is paused.
   const identity={...trusted.identity,runId:p.runId,draft:draft+' uncertain'}
-  await faultBrowser(async u=>clinicalUncertainBrowser({
+  let cleanupIdentity=null
+  try{
+   await faultBrowser(async u=>clinicalUncertainBrowser({
    u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor,
    authorizeNonce:authorizeObservedBrowserNonce,
+   onAuthorizedCleanup:bound=>{cleanupIdentity=bound},
    freshSessionReadback:async ({identity:original})=>browser(async fresh=>{
     // browser() always starts an entirely new disposable Chromium profile.
     await signIn(fresh,'veterinarian')
@@ -933,11 +936,18 @@ try{
     }
    })
   }))
-  await adapter.verifyCleanedControls(identity)
+  }finally{
+   // The stage-one identity has requestId:null. Never send it to cleanup.
+   // A signed stage-two nonce is retained even after a browser assertion fails.
+   if(cleanupIdentity)await adapter.verifyCleanedControls(cleanupIdentity)
+  }
  })
  await run('controlled-late-response',async()=>{
   const trusted=await loadFaultOperatorPacket(p,'late')
-  const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
+  const controller=createFaultController(trusted)
+  // ASTRA-009 held-read signed scope UUID is not a browser Save nonce.
+  // Verify independent runtime AND fresh-session evidence BEFORE acceptance.
+  const adapter=acceptedConnectedFaultAdapter(verifySignedHeldReadiness(controller))
   const identity={...trusted.identity,runId:p.runId,oldActor:trusted.identity.actorId,
    newActor:'administrator',oldScopeMarker:draft,
    uiTransition:'account-switch',
