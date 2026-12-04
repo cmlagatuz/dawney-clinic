@@ -114,10 +114,10 @@ class PgAuthority:
           'revision',(select max(revision) from clinic_private.clinical_draft_audit
               where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
                and appointment_id='{r}' and request_id='{n}'),
-          'draftId',(select max(draft_id)::text from clinic_private.clinical_draft_audit
+          'draftId',(select draft_id::text from clinic_private.clinical_draft_audit
               where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
                and appointment_id='{r}' and request_id='{n}'),
-          'receiptId',(select max(event_id)::text from clinic_private.clinical_draft_audit
+          'receiptId',(select event_id::text from clinic_private.clinical_draft_audit
               where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
                and appointment_id='{r}' and request_id='{n}'))""")
     def session_live(self,actor,session):
@@ -134,22 +134,32 @@ class PgAuthority:
         obj=self.query(f"""with removed as (
            delete from auth.sessions where id='{session}' and user_id='{actor}'
            returning id)
-           select json_build_object('revokedCount',(select count(*) from removed),
-                    'remaining',(select count(*) from auth.sessions
-                        where id='{session}' and user_id='{actor}'))""")
-        guard(obj=={"revokedCount":1,"remaining":0},409,"SESSION_REVOKE_NOT_PROVEN")
-        return obj
+           select json_build_object('revokedCount',(select count(*) from removed))""")
+        guard(obj=={"revokedCount":1},409,"SESSION_REVOKE_NOT_PROVEN")
+        guard(not self.session_live(actor,session),503,"SESSION_REVOKE_NOT_COMMITTED")
+        return {"revokedCount":1,"remaining":0}
     def branch_revoke(self,actor,branch):
         guard(uid(actor) and uid(branch),400,"BRANCH_UUID")
         obj=self.query(f"""with revoked as (
            update public.staff_branch_memberships set is_active=false
            where user_id='{actor}' and branch_id='{branch}' and is_active=true
              and role='veterinarian' returning user_id)
-           select json_build_object('revokedCount',(select count(*) from revoked),
-                   'remaining',(select count(*) from public.staff_branch_memberships
-                      where user_id='{actor}' and branch_id='{branch}' and is_active=true))""")
-        guard(obj=={"revokedCount":1,"remaining":0},409,"BRANCH_REVOKE_NOT_PROVEN")
-        return obj
+           select json_build_object('revokedCount',(select count(*) from revoked))""")
+        guard(obj=={"revokedCount":1},409,"BRANCH_REVOKE_NOT_PROVEN")
+        guard(self.branch_inactive(actor,branch),503,"BRANCH_REVOKE_NOT_COMMITTED")
+        return {"revokedCount":1,"remaining":0}
+    def branch_inactive(self,actor,branch):
+        guard(uid(actor) and uid(branch),400,"BRANCH_UUID")
+        result=self.query(f"""select json_build_object('inactive',not exists(
+          select 1 from public.staff_branch_memberships
+          where user_id='{actor}' and branch_id='{branch}' and is_active=true))""")
+        return result.get("inactive") is True
+    def appointment_exists(self,identity):
+        b,p,a=[identity[x] for x in ("branchId","petId","appointmentId")]
+        guard(all(uid(x) for x in (b,p,a)),400,"APPOINTMENT_UUID")
+        result=self.query(f"""select json_build_object('exists',exists(
+            select 1 from public.appointments where id='{a}' and branch_id='{b}' and pet_id='{p}'))""")
+        return result.get("exists") is True
 
 class LocalPostgrest:
     def __init__(self,port=54321):
@@ -211,8 +221,13 @@ class FaultBridge:
               403,"TOKEN_ACTOR_MISMATCH")
         data=strict_json(raw)
         guard(type(data) is dict,400,"RPC_OBJECT")
-        check={"p_branch":"branchId","p_pet":"petId","p_appointment":"appointmentId"}
-        if c["kind"]=="postcommit-loss":check["p_request_id"]="requestId"
+        check={"p_branch":"branchId","p_pet":"petId"}
+        if c["kind"]=="postcommit-loss":
+            check["p_appointment"]="appointmentId"
+            check["p_request_id"]="requestId"
+        else:
+            guard(data.get("p_section") in ("drafts","appointments"),
+                  403,"HELD_READ_SECTION")
         guard(all(data.get(k)==i[v] for k,v in check.items()),403,"RPC_SCOPE")
         return data
     def write(self,control,raw,auth):
@@ -245,8 +260,9 @@ class FaultBridge:
         self.bind(c,raw,auth)
         status,body=self.http.request(READ,raw,auth,self.key)
         guard(status==200 and len(body)<=MAX_BODY,502,"HELD_RPC_FAILED")
-        guard(self.pg.session_live(c["identity"]["actorId"],c["identity"]["sessionId"]),
-              403,"HELD_SESSION_NOT_LIVE")
+        guard(self.pg.session_live(c["identity"]["actorId"],c["identity"]["sessionId"])
+              and self.pg.appointment_exists(c["identity"]),
+              403,"HELD_SESSION_OR_VISIT_NOT_LIVE")
         with self.lock:
             guard(c["state"]=="armed",409,"CONTROL_USED")
             c["state"]="held"
@@ -256,7 +272,7 @@ class FaultBridge:
         with self.lock:
             c["state"]="consumed"
             transition=c["transition"]
-        guard(transition is not None,409,"CONTROL_EXPIRED")
+        guard(transition is not None and time.monotonic()<=c["expires"],409,"CONTROL_EXPIRED")
         i=c["identity"]
         if transition=="revoke":
             guard(not self.pg.session_live(i["actorId"],i["sessionId"]),
@@ -290,7 +306,13 @@ class FaultBridge:
             return {"runId":self.run_id,"controlId":control,"state":c["state"],
                     "expires":c["expires"]>time.monotonic(),"sourceSha":self.source_sha}
     def receipt(self,control):
-        c=self.get(control,"postcommit-loss",("consumed",))
+        # Receipts remain recoverable after fault TTL. Consumed controls may
+        # never mutate again; only their independent journal may be queried.
+        guard(type(control) is str and TOKEN.fullmatch(control),400,"CONTROL_ID")
+        with self.lock:
+            c=self.controls.get(control)
+            guard(c is not None and c["kind"]=="postcommit-loss"
+                  and c["state"]=="consumed",409,"RECEIPT_CONTROL_NOT_CONSUMED")
         i=c["identity"]
         row=self.pg.journal(i)
         guard(row.get("writeCount")==1 and row.get("auditCount")==1
@@ -303,7 +325,9 @@ class FaultBridge:
              "writeCount":row["writeCount"],"auditCount":row["auditCount"],
              "persisted":True}
     def record(self,control,event,extra):
-        path=self.root/("astra007-"+control+".json")
+        guard(event in ("held","commit-ack-lost","late-denied"),400,"EVENT_TYPE")
+        path=self.root/("astra007-"+control+"-"+event+".json")
+        guard(not path.exists(),409,"DUPLICATE_CUSTODY_EVENT")
         payload={"runId":self.run_id,"controlId":control,"event":event,
                  "sourceSha":self.source_sha,**extra}
         tmp=self.root/("."+control+"."+secrets.token_hex(8))
@@ -383,13 +407,21 @@ class Handler(BaseHTTPRequestHandler):
             nonce=data.get("p_request_id")
             kind="postcommit-loss"
         elif path.path==READ:
-            nonce=self.headers.get("X-Dawney-Read-Control")
+            nonce=None
             kind="held-read"
         else:raise Blocked(404,"RPC_NOT_INSTRUMENTED")
         with bridge.lock:
+            claims=jwt_claims_untrusted(token)
             matches=[(k,v) for k,v in bridge.controls.items()
-                     if v["kind"]==kind and v["state"]=="armed" and
-                     (v["identity"]["requestId"]==nonce if kind=="postcommit-loss" else k==nonce)]
+                     if v["kind"]==kind and v["state"]=="armed"
+                     and v["expires"]>time.monotonic()
+                     and v["identity"]["actorId"]==claims["sub"]
+                     and v["identity"]["sessionId"]==claims["session_id"]
+                     and data.get("p_branch")==v["identity"]["branchId"]
+                     and data.get("p_pet")==v["identity"]["petId"]
+                     and (v["identity"]["requestId"]==nonce
+                          and data.get("p_appointment")==v["identity"]["appointmentId"]
+                          if kind=="postcommit-loss" else True)]
         guard(len(matches)==1,409,"NO_UNIQUE_PREARMED_CONTROL")
         control=matches[0][0]
         if kind=="postcommit-loss":
