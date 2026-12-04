@@ -18,7 +18,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
  * independent DB and Auth readback, one-shot cleanup, no production routes.
  */
 export function acceptedConnectedFaultAdapter(value){
- if(!value || value.approval!=='ASTRA-006-CONNECTED-REVIEWED' ||
+ if(!value || value.approval!=='ASTRA-007-NODE-CONTROLLER' ||
     value.evidenceClass!=='real-isolated-connected-api' ||
     !value.runtimeAttested || !value.freshSessionCapable)
    throw blocked('ASTRA-006 reviewed REAL connected fault/runtime contract absent')
@@ -58,72 +58,91 @@ export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBran
  * ASTRA must disclose exact client/server handoff without loosening guards.
  * A disconnected local SQLite test cannot call this an acceptance PASS.
  */
-export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,nonce,freshSessionReadback}){
+export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor}){
  const fault=acceptedConnectedFaultAdapter(adapter)
- if(!identity || !uuid.test(nonce) || typeof freshSessionReadback!=='function')throw blocked('verified clinical fixture/nonce and fresh-browser readback absent')
- await fault.armCommittedResponseLoss(identity,nonce)
+ if(!identity||typeof freshSessionReadback!=='function'||typeof verifyBrowserActor!=='function'||
+    typeof u?.b?.interceptOnce!=='function')throw blocked('no authenticated Chromium fault transport')
+ await signIn(u,'veterinarian')
+ await verifyBrowserActor(u,identity)
+ await clinical(u,'veterinarian')
+ const scoped={...identity};let control=null
  try{
-  await signIn(u,'veterinarian')
-  await clinical(u,'veterinarian')
   mark('clinical-uncertain-submit')
   await u.fillExpr('document.querySelector(".clinical-encounter-editor textarea")',identity.draft)
-  await u.click('Save encounter DRAFT','.clinical-encounter-editor')
+  await u.b.interceptOnce('save_staff_clinical_encounter_draft',
+   async payload=>{
+    // Observed ORIGINAL browser-generated nonce. Pause before dispatch, arm once,
+    // then continue unchanged. Never replace crypto.randomUUID or fake a response.
+    const nonce=payload?.p_request_id
+    if(!uuid.test(nonce)||scoped.requestId===nonce)throw blocked('invalid or reused browser nonce')
+    scoped.requestId=nonce
+    if(payload.p_branch!==scoped.branchId||payload.p_pet!==scoped.petId||
+       payload.p_appointment!==scoped.appointmentId||
+       payload.p_expected_revision!==scoped.beforeRevision)throw blocked('clinical request scope mismatch')
+    control=await fault.armCommittedResponseLoss(scoped,nonce)
+   },
+   ()=>u.click('Save encounter DRAFT','.clinical-encounter-editor'))
   await u.has('Save was not verified. Check the original request receipt; do not resubmit.','.clinical-encounter-editor')
   await u.has('Save locked — check receipt','.clinical-encounter-editor')
   mark('clinical-uncertain-ack-lost')
-  await fault.verifyCommittedLoss(identity,nonce)
+  if(!control)throw blocked('real controller was not armed')
+  await fault.verifyCommittedLoss(scoped,control)
   await u.click('Check original request receipt','.clinical-encounter-editor')
   await u.has('Exact original request committed.','.clinical-encounter-editor')
-  // No second Save. Server receipt and independent audit must both attest one write.
-  const receipt=await fault.verifySingleClinicalWrite(identity,nonce)
-  verifyClinicalReceipt(receipt,{nonce,branchId:identity.branchId,actorId:identity.actorId,visitId:identity.visitId,revision:identity.beforeRevision})
+  const receipt=await fault.verifySingleClinicalWrite(scoped,control)
+  verifyClinicalReceipt(receipt,{nonce:scoped.requestId,branchId:scoped.branchId,
+   actorId:scoped.actorId,visitId:scoped.appointmentId,revision:scoped.beforeRevision})
+  if(receipt.runId!==scoped.runId||receipt.petId!==scoped.petId||!uuid.test(receipt.receiptId))
+   throw blocked('receipt custody or pet identity unverified')
   mark('clinical-uncertain-receipt')
-  // A completely new Chromium profile must recover persisted draft and own receipt.
-  // An in-place React rerender is insufficient evidence of fresh-session persistence.
-  const fresh=await freshSessionReadback({identity,nonce})
+  const fresh=await freshSessionReadback({identity:scoped,nonce:scoped.requestId})
   assert.equal(fresh?.draftVisible,true)
   assert.equal(fresh?.originalReceiptFound,true)
-  assert.equal(fresh?.revision,identity.beforeRevision+1)
+  assert.equal(fresh?.revision,scoped.beforeRevision+1)
   assert.equal(fresh?.newSaveRequests,0)
   mark('clinical-uncertain-fresh-session')
   return receipt
- }finally{await fault.verifyCleanedControls(identity)}
+ }finally{if(control)await fault.verifyCleanedControls(scoped)}
 }
-export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark}){
+export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark,verifyBrowserActor}){
  const fault=acceptedConnectedFaultAdapter(adapter)
- if(!identity || !identity.oldActor || !identity.newActor || typeof identity.oldScopeMarker!=='string' || !identity.oldScopeMarker.startsWith('Synthetic ') || !['branch-switch','account-switch'].includes(identity.uiTransition))throw blocked('approved independent identities, synthetic old-scope marker and native transition absent')
- // This MUST hold a real server response, not alter CDP/fetch/Promise timing.
+ if(!identity||typeof identity.oldScopeMarker!=='string'||
+   !identity.oldScopeMarker.startsWith('Synthetic ')||
+   !['branch-switch','account-switch'].includes(identity.uiTransition)||
+   typeof verifyBrowserActor!=='function'||typeof u?.b?.interceptOnce!=='function')
+  throw blocked('no verified native context transition')
+ await signIn(u,'veterinarian')
+ await verifyBrowserActor(u,identity)
+ await clinical(u,'veterinarian')
+ await u.has(identity.oldScopeMarker,'.clinical-chart')
  const held=await fault.armHeldResponse(identity)
  try{
-  await signIn(u,'veterinarian')
-  await clinical(u,'veterinarian')
-  await u.has(identity.oldScopeMarker,'.clinical-chart')
-  // Trigger a genuine clinical API read from the rendered browser; ASTRA must
-  // attest its request/control ID at the server before calling it held.
-  await fault.beginHeldBrowserRead(u,held,identity)
+  // Actual reload triggers the existing React reader; CDP observes and resumes
+  // ONLY the original request, then the real isolated gateway holds its bytes.
+  await u.b.interceptOnce('read_staff_patient_chart',async payload=>{
+   if(payload.p_branch!==identity.branchId||payload.p_pet!==identity.petId||
+     !['drafts','appointments'].includes(payload.p_section))
+    throw blocked('held browser read scope mismatch')
+  },()=>u.click('Reload authoritative history','.clinical-encounter-editor'))
   mark('late-response-request')
   await fault.awaitRealServerHold(held)
-  // Requires ASTRA's genuine session revocation or server-enforced branch switch,
-  // followed by native UI account or branch change. No storage/JWT injection.
   await fault.transitionRealSession(held,identity)
   if(identity.uiTransition==='branch-switch'){
-   if(!uuid.test(identity.newBranchId))throw blocked('new verified branch ID absent')
+   if(!uuid.test(identity.newBranchId)||identity.newBranchId===identity.branchId)throw blocked('verified alternate branch absent')
    await u.select('#clinical-branch',identity.newBranchId)
   }else{
-   // Actual native sign-out and fresh account login; never set localStorage/JWT.
-   if(typeof identity.nativeSwitchAccount!=='function')throw blocked('approved native account switch driver absent')
+   if(typeof identity.nativeSwitchAccount!=='function')throw blocked('native actor swap missing')
    await identity.nativeSwitchAccount(u,signIn)
   }
   mark('late-response-context-change')
-  // Old privileged rows/capabilities must already be absent before release.
-  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')'),true)
-  assert.equal(await u.b.value('!Array.from(document.querySelectorAll(".clinical-encounter-editor button")).some(e=>!e.disabled&&e.textContent.includes("Save encounter DRAFT"))'),true)
+  const noOld=()=>u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')')
+  const noWrite=()=>u.b.value('!Array.from(document.querySelectorAll(".clinical-encounter-editor button")).some(e=>!e.disabled&&e.textContent.includes("Save encounter DRAFT"))')
+  assert.equal(await noOld(),true);assert.equal(await noWrite(),true)
   mark('late-response-stale-ui-clear')
   await fault.releaseHeldResponse(held)
   const receipt=await fault.verifyServerDenial(held,identity)
   verifyStaleBoundary(receipt,identity)
-  // Unreleased or late server success must never rehydrate the old patient/chart.
-  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')'),true)
+  assert.equal(await noOld(),true);assert.equal(await noWrite(),true)
   mark('late-response-denied')
   return receipt
  }finally{await fault.verifyCleanedControls(identity)}
