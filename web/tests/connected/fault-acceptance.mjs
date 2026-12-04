@@ -91,7 +91,7 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
 }
 export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark}){
  const fault=acceptedConnectedFaultAdapter(adapter)
- if(!identity || !identity.oldActor || !identity.newActor || !['branch-switch','account-switch'].includes(identity.uiTransition))throw blocked('approved independent identities and native context transition absent')
+ if(!identity || !identity.oldActor || !identity.newActor || typeof identity.oldScopeMarker!=='string' || !identity.oldScopeMarker.startsWith('Synthetic ') || !['branch-switch','account-switch'].includes(identity.uiTransition))throw blocked('approved independent identities, synthetic old-scope marker and native transition absent')
  // This MUST hold a real server response, not alter CDP/fetch/Promise timing.
  const held=await fault.armHeldResponse(identity)
  try{
@@ -112,13 +112,13 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   }
   mark('late-response-context-change')
   // Old privileged rows/capabilities must already be absent before release.
-  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(''+ 'ASTRA_FAULT_OLD_SCOPE_MARKER')+')'),true)
+  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')'),true)
   mark('late-response-stale-ui-clear')
   await fault.releaseHeldResponse(held)
   const receipt=await fault.verifyServerDenial(held,identity)
   verifyStaleBoundary(receipt,identity)
   // Unreleased or late server success must never rehydrate the old patient/chart.
-  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify('ASTRA_FAULT_OLD_SCOPE_MARKER')+')'),true)
+  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')'),true)
   mark('late-response-denied')
   return receipt
  }finally{await fault.verifyCleanedControls(identity)}
