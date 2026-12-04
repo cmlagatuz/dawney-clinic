@@ -154,7 +154,7 @@ class PgAuthority:
         # Read-only physical 23-version, Auth, Storage and RPC check. Exact
         # version order comes from independently pinned source migration ledger.
         ledger=Path(__file__).resolve().parents[3]/"docs/RC2_MIGRATION_BLOBS.tsv"
-        lines=[line.split("\\t") for line in ledger.read_text().splitlines()
+        lines=[line.split(chr(9)) for line in ledger.read_text().splitlines()
                if line and not line.startswith("#")]
         guard(len(lines)==23,409,"SOURCE_MIGRATION_LEDGER")
         versions=[row[3].split("/")[-1].split("_",1)[0] for row in lines]
