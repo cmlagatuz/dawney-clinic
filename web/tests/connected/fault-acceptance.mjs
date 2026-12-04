@@ -18,7 +18,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
  * independent DB and Auth readback, one-shot cleanup, no production routes.
  */
 export function acceptedConnectedFaultAdapter(value){
- if(!value || value.approval!=='ASTRA-007-NODE-CONTROLLER' ||
+ if(!value || value.approval!=='ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY' ||
     value.evidenceClass!=='real-isolated-connected-api' ||
     !value.runtimeAttested || !value.freshSessionCapable)
    throw blocked('ASTRA-006 reviewed REAL connected fault/runtime contract absent')
@@ -74,8 +74,7 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
     // Observed ORIGINAL browser-generated nonce. Pause before dispatch, arm once,
     // then continue unchanged. Never replace crypto.randomUUID or fake a response.
     const nonce=payload?.p_request_id
-    if(!uuid.test(nonce)||scoped.requestId===nonce)throw blocked('invalid or reused browser nonce')
-    scoped.requestId=nonce
+    if(!uuid.test(nonce)||scoped.requestId!==nonce)throw blocked('original browser nonce differs from signed operator ticket')
     if(payload.p_branch!==scoped.branchId||payload.p_pet!==scoped.petId||
        payload.p_appointment!==scoped.appointmentId||
        payload.p_expected_revision!==scoped.beforeRevision)throw blocked('clinical request scope mismatch')
@@ -86,10 +85,10 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
   await u.has('Save locked — check receipt','.clinical-encounter-editor')
   mark('clinical-uncertain-ack-lost')
   if(!control)throw blocked('real controller was not armed')
-  await fault.verifyCommittedLoss(scoped,control)
+  await fault.verifyCommittedLoss(scoped,scoped.requestId)
   await u.click('Check original request receipt','.clinical-encounter-editor')
   await u.has('Exact original request committed.','.clinical-encounter-editor')
-  const receipt=await fault.verifySingleClinicalWrite(scoped,control)
+  const receipt=await fault.verifySingleClinicalWrite(scoped,scoped.requestId)
   verifyClinicalReceipt(receipt,{nonce:scoped.requestId,branchId:scoped.branchId,
    actorId:scoped.actorId,visitId:scoped.appointmentId,revision:scoped.beforeRevision})
   if(receipt.runId!==scoped.runId||receipt.petId!==scoped.petId||!uuid.test(receipt.receiptId))
@@ -119,11 +118,12 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
  try{
   // Actual reload triggers the existing React reader; CDP observes and resumes
   // ONLY the original request, then the real isolated gateway holds its bytes.
-  await u.b.interceptOnce('read_staff_patient_chart',async payload=>{
+  identity.nativeRead=()=>u.b.interceptOnce('read_staff_patient_chart',async payload=>{
    if(payload.p_branch!==identity.branchId||payload.p_pet!==identity.petId||
-     !['drafts','appointments'].includes(payload.p_section))
+      !['drafts','appointments'].includes(payload.p_section))
     throw blocked('held browser read scope mismatch')
   },()=>u.click('Reload authoritative history','.clinical-encounter-editor'))
+  await fault.beginHeldBrowserRead(u,held,identity)
   mark('late-response-request')
   await fault.awaitRealServerHold(held)
   await fault.transitionRealSession(held,identity)
