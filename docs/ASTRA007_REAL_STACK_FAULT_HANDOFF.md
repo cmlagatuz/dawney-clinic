@@ -53,12 +53,14 @@ The corrected per-control sequence is: validate the exact run-scoped actor/sessi
 
 ### Private operator packet — Node-only contract v1
 
-`scripts/ci/connected_fault/node_controller.mjs` is the only new ASTRA controller module for CLOUD. It is a **Node-only operator-plane module**, not a browser bundle. `readApprovedOperatorPacket(packetPath, signatureKeyPath)` refuses missing/nonprivate files, incorrect HMAC-SHA256 on the exact raw envelope body, malformed/unknown fields, stale expiry, remote target, invalid source/run identity, bad UUID/revision or missing private control key. Packet format (JSON file, chmod0600, inside chmod0700 directory):
+The controller must receive only the independent operator's public Ed25519 verification key (PEM SPKI in a mode0600 file under a mode0700 parent). The operator's private signing key must never be mounted in Node, Chromium, the browser bundle or the adapter process. A signed packet or receipt is not self-approved: independent operator custody, reviewer confirmation and actual runtime evidence remain mandatory.
+
+`scripts/ci/connected_fault/node_controller.mjs` is the only new ASTRA controller module for CLOUD. It is a **Node-only operator-plane module**, not a browser bundle. `readApprovedOperatorPacket(packetPath, verificationKeyPath)` refuses missing/nonprivate files, invalid Ed25519 signature over the exact raw envelope body, malformed/unknown fields, stale expiry, remote target, invalid source/run identity, bad UUID/revision or missing private control key. Packet format (JSON file, chmod0600, inside chmod0700 directory):
 
 ```json
 {
  "body":"<stringified JSON body containing precisely the fields below>",
- "hmacSha256":"<64 lowercase hex characters computed from UTF8 body>"
+ "ed25519Signature":"<base64 encoded 64-byte Ed25519 signature over UTF8 body>"
 }
 ```
 
@@ -72,7 +74,7 @@ Signed `body` keys exactly: `contractVersion:"ASTRA-008-v1"`, `approval:"ASTRA-0
 
 `/_astra007/receipt` remains separate from its lost HTTP ACK. It requires committed state and exclusive fsynced event with `baselineWriteCount:0, baselineAuditCount:0, writeCount:1, auditCount:1, newCommitVerified:true`, matching exact nonce and receipt ID, plus fresh independently opened PostgreSQL journal. This is source-level evidence protocol, **not yet demonstrated against a connected PG17 stack**. For the held scenario, the operator must produce a **separately signed** `denialReceiptPath` envelope with `kind:"held-denial"`, exact run/source/actor/session/branch/appointment/request/control IDs; `serverHeld:true,wasReleased:true,authorizationDenied:true,oldScopeRowsAfter:0,oldScopeActionsAfter:0,newScopeCorrect:true,privilegedWriteCountAfter:0,independentAuditConfirmed:true`. This can only be signed after independently observing real server denial (401/403 with same JWT) and browser DOM transitions.
 
-`/_astra007/cleanup` **never** claims to delete Auth, SQL or Storage. After completion the independent operator must create `cleanupReceiptPath`, also a mode0600 HMAC-SHA256 envelope, with `kind:"fixture-disposition"`, exact run/source/actor/session/branch/appointment/request IDs, `dbResidual:0,authResidual:0,storageResidual:0,mailpitResidual:0,profilesResidual:0,gatewayStopped:true,operatorVerified:true`. These values must come from separate read-only PG/Auth/Storage/Mailpit queries, isolated browser profile inventory, TLS gateway shutdown and ownership audit after **operator-approved disposal of synthetic-only fixtures**. A signed zero claim unsupported by independently retained private logs is not acceptable. No production or historical patient identity may be a fixture. Missing or mismatched signature, nonzero residuals, cleanup not run or failed gateway shutdown => **BLOCKED**. Neither source nor offline CI performs that cleanup.
+`/_astra007/cleanup` **never** claims to delete Auth, SQL or Storage. After completion the independent operator must create `cleanupReceiptPath`, also a mode0600 Ed25519-signed envelope, with `kind:"fixture-disposition"`, exact run/source/actor/session/branch/appointment/request IDs, `dbResidual:0,authResidual:0,storageResidual:0,mailpitResidual:0,profilesResidual:0,gatewayStopped:true,operatorVerified:true`. These values must come from separate read-only PG/Auth/Storage/Mailpit queries, isolated browser profile inventory, TLS gateway shutdown and ownership audit after **operator-approved disposal of synthetic-only fixtures**. A signed zero claim unsupported by independently retained private logs is not acceptable. No production or historical patient identity may be a fixture. Missing or mismatched signature, nonzero residuals, cleanup not run or failed gateway shutdown => **BLOCKED**. Neither source nor offline CI performs that cleanup.
 
 ### Strict process and egress prerequisites (not executed)
 
