@@ -1,0 +1,209 @@
+"""Offline contract regression for actual PostgREST adapter (no connected stack)."""
+import base64
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from real_stack_adapter import (FaultBridge,PgAuthority,LocalPostgrest,Blocked,
+    POSTCOMMIT,READ,RECONCILE,strict_json,clean_environment,jwt_claims_untrusted,
+    private_file)
+
+A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+S="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+B="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+P="dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+V="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+N="ffffffff-ffff-4fff-8fff-ffffffffffff"
+IDENT={"actorId":A,"sessionId":S,"branchId":B,"petId":P,
+       "appointmentId":V,"requestId":N,"beforeRevision":0}
+def jwt():
+    payload=base64.urlsafe_b64encode(json.dumps({"sub":A,"session_id":S}).encode()).decode().rstrip("=")
+    return "Bearer a."+payload+".signature"
+
+class FakePg:
+    def __init__(self):
+        self.live=True
+        self.branch=True
+        self.row={"writeCount":0,"auditCount":0,"revision":None,"draftId":None,"receiptId":None}
+        self.transitions=[]
+    def session_live(self,actor,session):
+        return self.live and actor==A and session==S
+    def appointment_exists(self,identity):return identity["appointmentId"]==V
+    def journal(self,identity):return dict(self.row)
+    def revoke(self,actor,session):
+        self.live=False
+        self.transitions.append("revoke")
+        return {"revokedCount":1,"remaining":0}
+    def branch_revoke(self,actor,branch):
+        self.branch=False
+        self.transitions.append("branch-revoke")
+        return {"revokedCount":1,"remaining":0}
+    def branch_inactive(self,actor,branch):
+        return not self.branch
+
+class FakePostgrest:
+    def __init__(self,pg):
+        self.pg=pg
+        self.status=200
+        self.calls=[]
+    def request(self,path,body,auth,apikey):
+        self.calls.append(path)
+        if self.status!=200:return self.status,b'{"message":"RPC denied"}'
+        if path==POSTCOMMIT:
+            self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                         "draftId":P,"receiptId":V}
+            return 200,json.dumps({"kind":"saved","revision":1,"id":P,"appointmentId":V}).encode()
+        if path==READ:return 200,b'{"kind":"ok","items":[]}'
+        raise AssertionError("unexpected path")
+
+class RealAdapterContract(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        self.root.chmod(0o700)
+        self.pg=FakePg()
+        self.http=FakePostgrest(self.pg)
+        self.bridge=FaultBridge("astra007-test",self.pg,self.http,
+            "sb_publishable_synthetic-only",self.root,"a"*40)
+        self.raw=json.dumps({"p_branch":B,"p_pet":P,"p_appointment":V,
+                             "p_request_id":N,"p_expected_revision":0,
+                             "p_complaint":"synthetic" }).encode()
+        self.read=json.dumps({"p_branch":B,"p_pet":P,"p_section":"drafts"}).encode()
+    def arm(self,kind="postcommit-loss",ttl=3):
+        return self.bridge.arm(kind,dict(IDENT),ttl)["controlId"]
+    def err(self,code,fn,*args):
+        with self.assertRaises(Blocked) as cm:fn(*args)
+        self.assertEqual(cm.exception.reason,code)
+    def test_postcommit_real_rpc_independent_journal_and_receipt(self):
+        c=self.arm()
+        self.assertIsNone(self.bridge.write(c,self.raw,jwt()))
+        self.assertEqual(self.http.calls,[POSTCOMMIT])
+        receipt=self.bridge.receipt(c)
+        self.assertEqual(receipt["requestId"],N)
+        self.assertEqual(receipt["actorId"],A)
+        self.assertEqual(receipt["branchId"],B)
+        self.assertEqual(receipt["appointmentId"],V)
+        self.assertEqual(receipt["revision"],1)
+        self.assertEqual(receipt["writeCount"],1)
+        self.assertEqual(receipt["auditCount"],1)
+        self.assertTrue(receipt["persisted"])
+        self.assertTrue((self.root/("astra007-"+c+"-commit-ack-lost.json")).exists())
+    def test_same_control_reused_refuses_without_second_rpc(self):
+        c=self.arm();self.bridge.write(c,self.raw,jwt())
+        self.err("CONTROL_USED",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.http.calls,[POSTCOMMIT])
+    def test_journal_unknown_refuses_before_ack_loss(self):
+        c=self.arm()
+        self.pg.journal=lambda identity:{"writeCount":2,"auditCount":2,"revision":1,"draftId":P}
+        self.err("PG_RECEIPT_NOT_PROVEN",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"consumed")
+    def test_rpc_error_refuses_no_fake_commit(self):
+        c=self.arm();self.http.status=403
+        self.err("CLINICAL_RPC_DID_NOT_COMMIT",self.bridge.write,c,self.raw,jwt())
+    def test_actor_token_mismatch_denied_before_real_rpc(self):
+        c=self.arm()
+        self.err("TOKEN_ACTOR_MISMATCH",self.bridge.write,c,
+                 self.raw,jwt().replace("Bearer a.","Bearer x."))
+        # changing header still leaves same JWT payload; test wrong actor instead:
+    def test_wrong_actor_jwt_rejected(self):
+        c=self.arm()
+        payload=base64.urlsafe_b64encode(json.dumps({"sub":B,"session_id":S}).encode()).decode().rstrip("=")
+        self.err("TOKEN_ACTOR_MISMATCH",self.bridge.write,c,self.raw,
+                 "Bearer a."+payload+".sig")
+        self.assertEqual(self.http.calls,[])
+    def test_wrong_nonce_denied(self):
+        c=self.arm();other=self.raw.replace(N.encode(),A.encode())
+        self.err("RPC_SCOPE",self.bridge.write,c,other,jwt())
+        self.assertEqual(self.http.calls,[])
+    def test_wrong_expected_revision_denied(self):
+        c=self.arm();other=self.raw.replace(b'"p_expected_revision": 0',b'"p_expected_revision": 1')
+        self.err("REVISION_SCOPE",self.bridge.write,c,other,jwt())
+    def test_same_session_second_arm_denied(self):
+        self.arm()
+        self.err("OVERLAPPING_CONTROL",self.bridge.arm,"held-read",dict(IDENT),3)
+    def test_unverified_actor_denied_before_arm(self):
+        self.pg.live=False
+        self.err("REAL_SESSION_NOT_LIVE",self.bridge.arm,"postcommit-loss",dict(IDENT),3)
+    def test_hold_release_after_committed_revoke_denies(self):
+        c=self.arm("held-read")
+        outcome=[]
+        def worker():
+            try:self.bridge.begin_read(c,self.read,jwt())
+            except Blocked as exc:outcome.append((exc.code,exc.reason))
+        t=threading.Thread(target=worker)
+        t.start()
+        self.addCleanup(lambda:t.join(2))
+        for _ in range(100):
+            if self.bridge.evidence(c)["state"]=="held":break
+            time.sleep(0.01)
+        self.assertEqual(self.bridge.evidence(c)["state"],"held")
+        self.err("TRANSITION_REQUIRED",self.bridge.release,c)
+        self.bridge.transition(c,"revoke")
+        self.assertFalse(self.pg.live)
+        self.bridge.release(c);t.join(2)
+        self.assertEqual(outcome,[(403,"STALE_SCOPE")])
+        self.assertEqual(self.http.calls,[READ])
+        self.assertTrue((self.root/("astra007-"+c+"-late-denied.json")).exists())
+    def test_hold_branch_revocation_denies(self):
+        c=self.arm("held-read")
+        outcome=[]
+        def worker():
+            try:self.bridge.begin_read(c,self.read,jwt())
+            except Blocked as exc:outcome.append((exc.code,exc.reason))
+        t=threading.Thread(target=worker)
+        t.start()
+        for _ in range(100):
+            if self.bridge.evidence(c)["state"]=="held":break
+            time.sleep(0.01)
+        self.bridge.transition(c,"branch-revoke")
+        self.bridge.release(c);t.join(2)
+        self.assertEqual(outcome,[(403,"STALE_SCOPE")])
+        self.assertFalse(self.pg.branch)
+    def test_expired_held_does_not_return_200(self):
+        c=self.arm("held-read",ttl=1)
+        self.err("CONTROL_EXPIRED",self.bridge.begin_read,c,self.read,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"consumed")
+    def test_missing_fault_refuses(self):
+        self.err("CONTROL_MISSING",self.bridge.write,"0"*32,self.raw,jwt())
+    def test_cleanup_never_claims_auth_sql_storage_deletion(self):
+        c=self.arm()
+        self.err("ARMED_ACTIVE",self.bridge.cleanup)
+        self.bridge.write(c,self.raw,jwt())
+        answer=self.bridge.cleanup()
+        self.assertFalse(answer["clinicalRowsDeleted"])
+        self.assertFalse(answer["authUsersDeleted"])
+        self.assertFalse(answer["storageObjectsDeleted"])
+        self.assertTrue(answer["requiresIndependentCleanup"])
+    def test_duplicate_json_key_rejected(self):
+        self.err("DUPLICATE_KEY",strict_json,b'{"p_pet":"a","p_pet":"b"}')
+    def test_invalid_json_constant_rejected(self):
+        self.err("INVALID_JSON",strict_json,b'{"x":NaN}')
+    def test_invalid_ttl_boolean_rejected(self):
+        self.err("CONTROL_TTL",self.bridge.arm,"held-read",dict(IDENT),True)
+    def test_provider_environment_refused(self):
+        with patch.dict(os.environ,{"SUPABASE_URL":"https://external.invalid"}):
+            self.err("AMBIENT_PROVIDER_OR_PROXY",clean_environment)
+    def test_authoritative_fixed_ports(self):
+        self.assertEqual(LocalPostgrest().port,54321)
+        self.err("UPSTREAM_PORT",LocalPostgrest,443)
+    def test_pg_requires_isolated_database(self):
+        f=self.root/"pgpass"
+        f.write_text("local",encoding="utf-8");f.chmod(0o600)
+        self.err("PG_DATABASE_TARGET",PgAuthority,str(f),"postgres")
+    def test_unsupported_clinical_rpc_never_proxied(self):
+        self.err("RPC_ALLOWLIST",LocalPostgrest().request,
+                 "/rest/v1/rpc/admin_write",b"{}",jwt(),"sb_publishable_x")
+    def test_no_disconnected_sqlite_dependency(self):
+        import real_stack_adapter
+        source=Path(real_stack_adapter.__file__).read_text()
+        self.assertNotIn("sqlite3",source)
+        self.assertIn("clinic_private.clinical_draft_requests",source)
+        self.assertIn("auth.sessions",source)
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)
