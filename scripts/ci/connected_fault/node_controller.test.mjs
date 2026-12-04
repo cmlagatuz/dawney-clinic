@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,chmodSync,rmSync,symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {generateKeyPairSync,sign as signData} from 'node:crypto'
-import {readApprovedOperatorPacket,createFaultController} from './node_controller.mjs'
+import {generateKeyPairSync,sign as signData,createHash} from 'node:crypto'
+import {readApprovedOperatorPacket,createFaultController,isAuditReceiptId} from './node_controller.mjs'
 
 const u=(prefix)=>prefix.repeat(8)+'-'+prefix.repeat(4)+'-4'+prefix.repeat(3)+'-8'+prefix.repeat(3)+'-'+prefix.repeat(12)
 const ID={actorId:u('a'),sessionId:u('b'),branchId:u('c'),petId:u('d'),
@@ -20,7 +20,8 @@ function fixture(){
  const key=privateKey
  const paths={key:join(root,'sign.key'),control:join(root,'control.key'),
   packet:join(root,'packet.json'),cleanup:join(root,'cleanup.json'),
-  denial:join(root,'denial.json')}
+  denial:join(root,'denial.json'),binding:join(root,'binding.json'),
+  runtime:join(root,'runtime.json'),fresh:join(root,'fresh.json')}
  function save(path,content){writeFileSync(path,content,{mode:0o600});chmodSync(path,0o600)}
  save(paths.key,publicKey.export({format:'pem',type:'spki'}))
  save(paths.control,'synthetic-control-only-very-long-0000000000')
@@ -36,6 +37,84 @@ function fixture(){
  const evidence=(path,obj)=>save(path,JSON.stringify(sign(obj,key)))
  return {paths,body,key,emit,evidence,cleanup:()=>rmSync(root,{recursive:true,force:true})}
 }
+const makeStage9=(f,kind='postcommit-loss')=>{
+ f.body.contractVersion='ASTRA-009-v1'
+ f.body.approval='ASTRA-009-SCOPE-PREAPPROVED'
+ f.body.approvalId=u('3')
+ f.body.approvedAt=Date.now()-2000
+ f.body.operationKind=kind
+ f.body.runtimeReceiptPath=f.paths.runtime
+ f.body.freshSessionReceiptPath=f.paths.fresh
+ f.body.identity.requestId=kind==='postcommit-loss'?null:ID.requestId
+ f.emit()
+ return readApprovedOperatorPacket(f.paths.packet,f.paths.key)
+}
+const originalPayload=()=>({p_branch:ID.branchId,p_pet:ID.petId,
+ p_appointment:ID.appointmentId,p_expected_revision:ID.beforeRevision,
+ p_request_id:ID.requestId})
+const bindAndAttest=(f,controller)=>{
+ const source=f.body, payload=originalPayload()
+ const common={runId:source.runId,sourceSha:source.sourceSha,
+  approvalId:source.approvalId,actorId:ID.actorId,sessionId:ID.sessionId,
+  branchId:ID.branchId,petId:ID.petId,appointmentId:ID.appointmentId,
+  requestId:ID.requestId}
+ if(source.operationKind==='postcommit-loss'){
+  f.evidence(f.paths.binding,{kind:'original-browser-nonce-binding',...common,
+   beforeRevision:ID.beforeRevision,
+   payloadSha256:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+   approvedAt:Date.now()-1000,expiresAt:source.expiresAt})
+  controller.authorizeObservedBrowserNonce(payload,f.paths.binding)
+ }
+ f.evidence(f.paths.runtime,{kind:'isolated-runtime-attestation',...common,
+  requestId:source.operationKind==='held-read'?ID.requestId:null,pgMajor:17,migrationCount:23,authLive:true,postgrestLive:true,
+  storageLive:true,tlsAliasTrusted:true,denyAllEgress:true,
+  operatorApproved:true,sourceTreeVerified:true})
+ f.evidence(f.paths.fresh,{kind:'fresh-session-readiness',...common,
+  requestId:source.operationKind==='held-read'?ID.requestId:null,freshProfileCreated:true,freshSignedIn:true,newAuthSession:true,
+  independentReadback:true,noBlindRetry:true})
+ controller.verifyIndependentReadiness()
+}
+test('canonical positive signed bigint audit receipt ID',()=>{
+ for(const value of ['1','10','9007199254740993','9223372036854775807'])
+  assert.equal(isAuditReceiptId(value),true,value)
+ for(const value of ['0','-1','+1','01','1.0','1e2',' 1','1 ',
+  '9223372036854775808','1\n','1\r','1\u2028','1\u2029',
+  ID.actorId,1,0,-1,null,true,{},[]])
+  assert.equal(isAuditReceiptId(value),false,String(value))
+})
+test('two stage operator approval refuses unsigned original nonce',()=>{
+ const f=fixture();try{
+  const p=makeStage9(f),c=createFaultController(p,fakeFetch(()=>({})))
+  assert.equal(c.runtimeAttested,false)
+  assert.equal(c.freshSessionCapable,false)
+  assert.rejects(c.armCommittedResponseLoss(ID,ID.requestId),/OPERATOR_SCOPE_MISMATCH|INDEPENDENT_NONCE/)
+  assert.throws(()=>c.verifyIndependentReadiness(),/PRIVATE_FILE_REQUIRED|ENOENT/)
+  const payload=originalPayload()
+  assert.throws(()=>c.authorizeObservedBrowserNonce(payload,f.paths.binding))
+  // A preapproval alone cannot send a clinical write.
+ }finally{f.cleanup()}
+})
+test('stage-two signer cannot authorize rewritten browser nonce',()=>{
+ const f=fixture();try{
+  const p=makeStage9(f),c=createFaultController(p,fakeFetch(()=>({})))
+  const payload=originalPayload()
+  const common={runId:p.runId,sourceSha:p.sourceSha,approvalId:p.approvalId,
+   actorId:ID.actorId,sessionId:ID.sessionId,branchId:ID.branchId,
+   petId:ID.petId,appointmentId:ID.appointmentId,requestId:ID.requestId,
+   beforeRevision:ID.beforeRevision}
+  f.evidence(f.paths.binding,{kind:'original-browser-nonce-binding',...common,
+   payloadSha256:'f'.repeat(64),approvedAt:Date.now()-1000,expiresAt:p.expiresAt})
+  assert.throws(()=>c.authorizeObservedBrowserNonce(payload,f.paths.binding),/INDEPENDENT_NONCE_AUTHORIZATION_REQUIRED/)
+ }finally{f.cleanup()}
+})
+test('stage one cannot retrospectively approve nonce',()=>{
+ const f=fixture();try{
+  const p=makeStage9(f),c=createFaultController(p,fakeFetch(()=>({})))
+  f.body.approvedAt=Date.now()+10000;f.emit()
+  assert.throws(()=>readApprovedOperatorPacket(f.paths.packet,f.paths.key),/SCOPE_PREAPPROVAL_INVALID/)
+ }finally{f.cleanup()}
+})
+
 const fakeFetch=(reply)=>async(url,options)=>{
  assert.ok(url.startsWith('http://127.0.0.1:49123/_astra007/'))
  assert.equal(options.method,'POST')
@@ -80,16 +159,17 @@ test('expired signed packet rejected',()=>{
 })
 test('clinical controller performs one-shot arm, real state and mapped receipt',async()=>{
  const f=fixture();try{
-  const p=readApprovedOperatorPacket(f.paths.packet,f.paths.key)
+  const p=makeStage9(f)
   const id='0'.repeat(32)
   const controller=createFaultController(p,fakeFetch((url,body)=>{
    if(url.endsWith('/arm'))return {controlId:id,runId:p.runId,requestId:ID.requestId}
    if(url.endsWith('/state'))return {state:'consumed',runId:p.runId}
    if(url.endsWith('/receipt'))return {runId:p.runId,requestId:ID.requestId,
     actorId:ID.actorId,branchId:ID.branchId,appointmentId:ID.appointmentId,
-    petId:ID.petId,receiptId:u('2'),revision:1,writeCount:1,auditCount:1,persisted:true}
+    petId:ID.petId,receiptId:'2',revision:1,writeCount:1,auditCount:1,persisted:true}
    throw Error(url)
   }))
+  bindAndAttest(f,controller)
   await controller.armCommittedResponseLoss(ID,ID.requestId)
   await assert.rejects(controller.armCommittedResponseLoss(ID,ID.requestId),/CLINICAL_CONTROL_REPLAY/)
   await controller.verifyCommittedLoss(ID,ID.requestId)
@@ -99,13 +179,14 @@ test('clinical controller performs one-shot arm, real state and mapped receipt',
 })
 test('receipt with wrong nonce rejected despite HTTP 200',async()=>{
  const f=fixture();try{
-  const p=readApprovedOperatorPacket(f.paths.packet,f.paths.key)
+  const p=makeStage9(f)
   const controller=createFaultController(p,fakeFetch((url)=>{
    if(url.endsWith('/arm'))return {controlId:'0'.repeat(32),runId:p.runId,requestId:ID.requestId}
    return {runId:p.runId,requestId:u('a'),actorId:ID.actorId,branchId:ID.branchId,
-           appointmentId:ID.appointmentId,petId:ID.petId,receiptId:u('2'),
+           appointmentId:ID.appointmentId,petId:ID.petId,receiptId:'2',
            revision:1,writeCount:1,auditCount:1,persisted:true}
   }))
+  bindAndAttest(f,controller)
   await controller.armCommittedResponseLoss(ID,ID.requestId)
   await assert.rejects(controller.verifySingleClinicalWrite(ID,ID.requestId),/RECEIPT_NOT_INDEPENDENT/)
  }finally{f.cleanup()}
@@ -136,12 +217,13 @@ test('valid independent signed zero residual cleanup accepted',async()=>{
 })
 test('held denial requires independently signed evidence',async()=>{
  const f=fixture();try{
-  const p=readApprovedOperatorPacket(f.paths.packet,f.paths.key)
+  const p=makeStage9(f,'held-read')
   const controlId='1'.repeat(32)
   const controller=createFaultController(p,fakeFetch((url)=>{
    if(url.endsWith('/arm'))return {controlId,runId:p.runId,requestId:ID.requestId}
    return {state:'consumed',runId:p.runId}
   }))
+  bindAndAttest(f,controller)
   const held=await controller.armHeldResponse(ID)
   await assert.rejects(controller.verifyServerDenial(held,ID))
   f.evidence(f.paths.denial,{kind:'held-denial',runId:p.runId,

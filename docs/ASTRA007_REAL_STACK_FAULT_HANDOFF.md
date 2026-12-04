@@ -83,3 +83,49 @@ Before any connected run: operator signs exact combined SHA/tree plus reviewed m
 ### CI policy preserved
 
 This successor inherits the prior separate immutable historical **314** test context and current candidate **342 named** tests, unchanged mandatory gate and separate 13-case self-regression. ASTRA-008's workflow additionally runs the focused Node-only signed-packet/controller regressions and exact frozen CLOUD-005 focused Node suite from PR179; it does not merge CLOUD's changes into this branch. Named historical Phase3/isolated workflows are not silently promoted from skipped to passed. PM must freeze and review one combined exact source after SOL-009 and TERRA-009 review.
+
+## ASTRA-009 — authoritative audit bigint and two-stage original browser nonce control
+
+**This section supersedes ASTRA-007/008 fields wherever incompatible.** The accepted migration `20261120160000_clinical_chart_encounter_drafts.sql` defines `clinic_private.clinical_draft_audit.event_id bigint GENERATED ALWAYS AS IDENTITY`. Thus `receiptId` is a **canonical decimal string** representing **1..9223372036854775807**, with no leading zeros, sign, whitespace, decimal point, scientific notation or JSON number. Python `audit_id(str)` and Node `isAuditReceiptId(str)` enforce exact equivalent validation. Only `receiptId` is bigint text: `actorId,sessionId,branchId,petId,appointmentId,requestId,draftId` remain canonical UUID types. The PostgreSQL query uses `event_id::text`, not numeric JSON coercion. `node_controller.mjs` checks exact independent `receiptId`, actor, branch, appointment, pet, original nonce, revision, write and audit counts. CLOUD's `verifyClinicalReceipt` and `fault-acceptance.mjs` must adopt bigint text validation in their independently owned PR.
+
+### Operation-scope approval (stage 1, signed BEFORE observing an original nonce)
+
+`readApprovedOperatorPacket(packetFile, trustedOperatorPublicKeyFile)` accepts **ASTRA-009-v1** Ed25519 packet with the existing private controller fields `runId,sourceSha,controllerUrl,expiresAt,operatorId,syntheticOnly,controlKeyPath,cleanupReceiptPath,denialReceiptPath` and **additional** `approvalId` (UUID), `approvedAt` (Unix milliseconds, not future, strictly before expiry), `operationKind:"postcommit-loss"`, `runtimeReceiptPath`, `freshSessionReceiptPath`, `approval:"ASTRA-009-SCOPE-PREAPPROVED"`. The identity is precisely `{actorId,sessionId,branchId,petId,appointmentId,beforeRevision,requestId:null}`: **no preselected original-browser request UUID is authorized or inserted**. The private operator signs exact JSON-string bytes in an envelope `{body:"...",ed25519Signature:"<base64-64-byte-signature>"}`; Node only holds the independent public verification key. File custody remains private 0600 under a private 0700 parent, no symlinks.
+
+The approved operation binds exact source/run/actor/session/branch/pet/appointment/expected revision, synthetic-only intent, loopback target and short expiry. It alone CANNOT arm clinical loss: before stage 2, `runtimeAttested=false`, `freshSessionCapable=false` and clinical arming rejects. A legacy `ASTRA-008-v1` preselected nonce packet is retained for historical inspection and non-clinical cases, but cannot arm a new clinical fault.
+
+### Original browser-generated nonce binding (stage 2, independently signed WHILE original POST is held)
+
+CLOUD's actual Chromium CDP `Fetch.requestPaused` event captures the **original unmodified** `save_staff_clinical_encounter_draft` JSON body and its `p_request_id` UUID. The original browser request is frozen, **not dispatched**. The external authorized operator separately observes the original captured JSON and signs a **new** stage-two Ed25519 envelope whose exact JSON body keys are:
+```json
+{
+  "kind":"original-browser-nonce-binding",
+  "runId":"<exact scope run>","sourceSha":"<exact source SHA>",
+  "approvalId":"<stage-one approved UUID>",
+  "actorId":"<UUID>","sessionId":"<UUID>","branchId":"<UUID>",
+  "petId":"<UUID>","appointmentId":"<UUID>",
+  "beforeRevision":0,"requestId":"<actual original browser UUID>",
+  "payloadSha256":"<lowercase SHA256 of JSON.stringify(original browser RPC payload)>",
+  "approvedAt":0,"expiresAt":0
+}
+```
+`approvedAt` must be strictly after the stage-one independent approval, no later than current time; stage-two expiry must be greater than current time and no greater than stage-one expiry. `authorizeObservedBrowserNonce(originalUnmodifiedPayload, privateSignedBindingFile)` verifies the stage-two signature with the **independent operator PUBLIC verification key**; exact run/source/approval and UUID scope; exact original nonce, expected revision and SHA256 payload; then creates a controller-internal one-use bound identity with the browser's UUID. The controller has **no private signing key**. An absent or late signature, malicious fabricated nonce, wrong visit, payload drift or retrospective evidence is BLOCKED. Only after this succeeds can CLOUD invoke `armCommittedResponseLoss(boundIdentity,actualNonce)`, which calls the existing Python `/_astra007/arm` pre-arm independent PG journal absence/reservation. Browser CDP may then `Fetch.continueRequest` **unaltered**. No RNG monkey-patching, nonce rewrite, manual clinical save replay or self-signing is permitted.
+
+The controller's `authorizeObservedBrowserNonce` result contains `runId,approvalId,requestId,payloadSha256`. The controller expects the bound identity supplied to `armCommittedResponseLoss` to match the original browser request. `verifyCommittedLoss` and `verifySingleClinicalWrite` use that original nonce. The Python adapter remains the authority for one-shot dispatch, exact journal absence, per-actor/nonce O_EXCL reservation and postcommit receipt.
+
+### Independent source-bound readiness (never Boolean toggles)
+
+`createFaultController(packet)` exposes *read-only getters* `runtimeAttested` and `freshSessionCapable`, both **false until verified**. `verifyIndependentReadiness()` requires **two different independently signed Ed25519 evidence files** at the preapproved packet's private `runtimeReceiptPath` and `freshSessionReceiptPath`, matching the exact run/source/approval/actor/session/branch/pet/appointment/original nonce. Runtime evidence must contain `kind:"isolated-runtime-attestation"`, `pgMajor:17`, `migrationCount:23`, all `authLive,postgrestLive,storageLive,tlsAliasTrusted,denyAllEgress,operatorApproved,sourceTreeVerified:true`. Fresh-profile capability evidence must contain `kind:"fresh-session-readiness"` and all `freshProfileCreated,freshSignedIn,newAuthSession,independentReadback,noBlindRetry:true`. Only successful signature and field verification changes internal readiness. Neither a signed claim without the actual external runtime logs nor a green offline unit test constitutes connected admission. CLOUD/PM must independently review actual test evidence before accepting this runtime route.
+
+**Ordering:** independently approved operation stage1 -> actual synthetic browser sign-in and original POST capture -> independently signed stage2 binding before the POST is dispatched -> independently signed runtime/fresh-profile capability evidence under owner-approved isolated runtime -> control arm -> original unmodified POST continues -> independent DB/receipt/HTTP-loss verification -> fresh-profile readback and separately signed cleanup. The stage-two signer must be operationally separate from the Node controller; do not permit a CLI or controller to generate its own signature.
+
+### No release authorization
+
+This section is a source contract only. TLS/DNS alias, external egress denial and actual PG17/Auth/PostgREST/Storage and fresh Chromium sessions have **not** been executed here. An operator packet is not authorization to launch any connected scenario, and cryptographically signed self-assertions are insufficient without independently reviewed evidence. Clinical NO-GO until actual owner approval and full independent review. Historical immutable 314 and current 342 tests remain separate; no guard modified.
+
+
+### ASTRA-009 held-read scope and readiness ordering clarification
+
+CLOUD must use a distinct independently signed `ASTRA-009-v1` stage-one packet with `operationKind:"held-read"` for the held-response case. This packet's `identity.requestId` is a **signed synthetic scope UUID** (there is no clinical Save to generate it); this is not an exception allowing a preselected Save nonce. No stage-two browser Save binding is performed for held-read. `verifyIndependentReadiness()` validates signed held `runtimeReceiptPath` and `freshSessionReceiptPath` against that exact scoped UUID and requires all independently verified capability predicates. `armHeldResponse` rejects other operation kinds and unsigned/unverified readiness.
+
+For **clinical Save**, `runtimeAttested`/`freshSessionCapable` are verified from signed *scope-level readiness evidence* before Chromium starts the Save journey. The scope-level readiness receipts use `requestId:null` because the original browser nonce does not yet exist. These signed capabilities may attest only an independent preflight of the runtime and prior synthetic fresh-session capability; they are **not a successful clinical postcommit fresh readback**. After Chromium pauses the original Save, the independent operator signs stage two with the observed nonce; then `authorizeObservedBrowserNonce` binds the nonce and `armCommittedResponseLoss` becomes eligible. After the actual loss, CLOUD still must open a new independent real Auth/Chromium profile and prove that specific nonce's committed draft and no retry. No runtime "ready" flag is hardcoded or asserted from UI state alone.

@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 from real_stack_adapter import (FaultBridge,PgAuthority,LocalPostgrest,Blocked,
-    POSTCOMMIT,READ,RECONCILE,strict_json,clean_environment,jwt_claims_untrusted,
+    POSTCOMMIT,READ,RECONCILE,audit_id,strict_json,clean_environment,jwt_claims_untrusted,
     private_file)
 
 A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -63,7 +63,7 @@ class FakePostgrest:
         if self.status!=200:return self.status,b'{"message":"RPC denied"}'
         if path==POSTCOMMIT:
             self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
-                         "draftId":P,"receiptId":V}
+                         "draftId":P,"receiptId":"1"}
             return 200,json.dumps({"kind":"saved","revision":1,"id":P,"appointmentId":V}).encode()
         if path==READ:
             if not self.pg.live or not self.pg.branch:
@@ -92,6 +92,44 @@ class RealAdapterContract(unittest.TestCase):
     def err(self,code,fn,*args):
         with self.assertRaises(Blocked) as cm:fn(*args)
         self.assertEqual(cm.exception.reason,code)
+    def test_positive_canonical_pg_bigint_audit_identifier(self):
+        for value in ("1","9","10","9223372036854775807"):
+            self.assertTrue(audit_id(value),value)
+        for value in ("0","-1","+1","01"," 1","1 ","1.0","1e3",
+                      "9223372036854775808","18446744073709551615",
+                      V,None,0,1,True,1.0,[],{}):
+            self.assertFalse(audit_id(value),repr(value))
+
+    def test_positive_maximum_bigint_receipt_after_real_shape_mock(self):
+        c=self.arm()
+        original=self.http.request
+        def max_event(path,body,auth,key):
+            result=original(path,body,auth,key)
+            if path==POSTCOMMIT:self.pg.row["receiptId"]="9223372036854775807"
+            return result
+        self.http.request=max_event
+        self.bridge.write(c,self.raw,jwt())
+        self.assertEqual(self.bridge.receipt(c)["receiptId"],"9223372036854775807")
+
+    def test_invalid_audit_ids_rejected_after_successful_rpc(self):
+        for value,nonce in zip(("0","-1","01",V,"9223372036854775808"),
+                               (A,B,S,P,V)):
+            with self.subTest(value=value):
+                self.pg.row={"writeCount":0,"auditCount":0,"revision":None,
+                             "draftId":None,"receiptId":None}
+                identity=dict(IDENT,requestId=nonce)
+                raw=self.raw.replace(N.encode(),identity["requestId"].encode())
+                c=self.bridge.arm("postcommit-loss",identity,3)["controlId"]
+                original=self.http.request
+                def bad(path,body,auth,key):
+                    result=original(path,body,auth,key)
+                    self.pg.row["receiptId"]=value
+                    return result
+                self.http.request=bad
+                self.err("PG_RECEIPT_NOT_PROVEN",self.bridge.write,c,raw,jwt())
+                self.assertFalse((self.root/("astra007-"+c+"-commit-ack-lost.json")).exists())
+                self.http.request=original
+
     def test_postcommit_real_rpc_independent_journal_and_receipt(self):
         c=self.arm()
         self.assertIsNone(self.bridge.write(c,self.raw,jwt()))
@@ -133,7 +171,7 @@ class RealAdapterContract(unittest.TestCase):
 
     def test_preexisting_committed_journal_denied_at_arm(self):
         self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
-                     "draftId":P,"receiptId":V}
+                     "draftId":P,"receiptId":"1"}
         self.err("REQUEST_ALREADY_COMMITTED",self.bridge.arm,
                  "postcommit-loss",dict(IDENT),3)
         self.assertEqual(self.bridge.controls,{})
@@ -142,7 +180,7 @@ class RealAdapterContract(unittest.TestCase):
     def test_other_branch_prior_same_actor_nonce_denied(self):
         old=dict(IDENT)
         self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
-                     "draftId":P,"receiptId":V}
+                     "draftId":P,"receiptId":"1"}
         self.err("REQUEST_ALREADY_COMMITTED",self.bridge.arm,
                  "postcommit-loss",old,3)
 
@@ -157,7 +195,7 @@ class RealAdapterContract(unittest.TestCase):
     def test_preexisting_commit_between_arm_and_dispatch_denied(self):
         c=self.arm()
         self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
-                     "draftId":P,"receiptId":V}
+                     "draftId":P,"receiptId":"1"}
         self.err("REQUEST_ALREADY_COMMITTED",self.bridge.write,c,self.raw,jwt())
         self.assertEqual(self.http.calls,[])
         self.assertFalse(list(self.root.glob("*commit-ack-lost.json")))
@@ -199,7 +237,7 @@ class RealAdapterContract(unittest.TestCase):
         c=self.arm()
         def timed_out(*args):
             self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
-                         "draftId":P,"receiptId":V}
+                         "draftId":P,"receiptId":"1"}
             raise Blocked(503,"ISOLATED_POSTGREST_UNAVAILABLE")
         self.http.request=timed_out
         self.err("ISOLATED_POSTGREST_UNAVAILABLE",self.bridge.write,c,self.raw,jwt())
@@ -232,7 +270,7 @@ class RealAdapterContract(unittest.TestCase):
     def test_tampered_receipt_identifier_rejected(self):
         c=self.arm()
         self.bridge.write(c,self.raw,jwt())
-        self.pg.row["receiptId"]=A
+        self.pg.row["receiptId"]="2"
         self.err("RECEIPT_UNVERIFIED",self.bridge.receipt,c)
 
     def test_tampered_receipt_revision_rejected(self):

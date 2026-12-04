@@ -24,6 +24,11 @@ UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 RUN=re.compile(r"[a-z0-9-]{8,32}\Z")
 SHA=re.compile(r"[0-9a-f]{40}\Z")
 TOKEN=re.compile(r"[a-f0-9]{32}\Z")
+# PostgreSQL audit event_id is bigint GENERATED AS IDENTITY, not UUID.
+# Canonical positive signed-64-bit decimal text only.
+AUDIT_DECIMAL=re.compile(r"[1-9][0-9]{0,18}$")
+def audit_id(value):
+    return type(value) is str and bool(AUDIT_DECIMAL.fullmatch(value)) and int(value)<=9223372036854775807
 POSTCOMMIT="/rest/v1/rpc/save_staff_clinical_encounter_draft"
 READ="/rest/v1/rpc/read_staff_patient_chart"
 RECONCILE="/rest/v1/rpc/reconcile_staff_clinical_draft"
@@ -379,7 +384,7 @@ class FaultBridge:
         guard(independent.get("writeCount")==1 and independent.get("auditCount")==1
               and independent.get("revision")==response["revision"]
               and independent.get("draftId")==response.get("id")
-              and uid(independent.get("receiptId")),
+              and audit_id(independent.get("receiptId")),
               503,"PG_RECEIPT_NOT_PROVEN")
         # Pre-arm and pre-dispatch absence + run-exclusive actor/nonce
         # reservation + one upstream RPC + fresh journal commit form one
@@ -481,7 +486,7 @@ class FaultBridge:
         row=self.pg.journal(i)
         guard(row.get("writeCount")==1 and row.get("auditCount")==1
               and row.get("revision")==i["beforeRevision"]+1
-              and uid(row.get("draftId")) and uid(row.get("receiptId"))
+              and uid(row.get("draftId")) and audit_id(row.get("receiptId"))
               and event.get("receiptId")==row.get("receiptId")
               and event.get("revision")==row.get("revision"),
               409,"RECEIPT_UNVERIFIED")
