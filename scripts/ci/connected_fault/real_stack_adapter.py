@@ -337,7 +337,15 @@ class FaultBridge:
         else:
             guard(self.pg.branch_inactive(i["actorId"],i["branchId"]),
                   503,"BRANCH_NOT_INDEPENDENTLY_REVOKED")
-        self.record(control,"late-denied",{"status":403,"reason":"STALE_SCOPE"})
+        # Crucial: the same real, previously issued JWT MUST now be denied by
+        # the live clinical RPC, not merely by an independent SQL assertion.
+        denied_status,_=self.http.request(READ,raw,auth,self.key)
+        guard(denied_status in (401,403),503,"POST_REVOKE_API_WAS_ALLOWED")
+        journal=self.pg.journal(i)
+        guard(journal.get("writeCount")==0 and journal.get("auditCount")==0,
+              503,"HELD_RESPONSE_UNEXPECTED_CLINICAL_WRITE")
+        self.record(control,"late-denied",{"status":403,"reason":"STALE_SCOPE",
+                         "realDeniedStatus":denied_status,"writeCount":0,"auditCount":0})
         raise Blocked(403,"STALE_SCOPE")
     def transition(self,control,action):
         c=self.get(control,"held-read",("held",))
