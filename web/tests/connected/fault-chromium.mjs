@@ -35,7 +35,7 @@ export async function withFaultChromium(fn){
   async goto(url){
    await send('Page.navigate',{url});await this.until('document.readyState === "complete"')
   },
-  async interceptOnce(endpoint,handle){
+  async interceptOnce(endpoint,handle,action){
    if(listener||!['save_staff_clinical_encounter_draft','read_staff_patient_chart'].includes(endpoint)||
       typeof handle!=='function')throw blocked()
    const url=BACKEND+'/rest/v1/rpc/'+endpoint
@@ -66,7 +66,7 @@ export async function withFaultChromium(fn){
     }
    })
    await send('Fetch.enable',{patterns:[{urlPattern:url,requestStage:'Request'}]})
-   return completed
+   try{await action();await completed}catch(e){try{await send('Fetch.disable')}catch{};listener=null;throw e}
   }
  }
  try{
