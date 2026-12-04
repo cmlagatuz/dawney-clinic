@@ -57,7 +57,10 @@ class FakePostgrest:
             self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
                          "draftId":P,"receiptId":V}
             return 200,json.dumps({"kind":"saved","revision":1,"id":P,"appointmentId":V}).encode()
-        if path==READ:return 200,b'{"kind":"ok","items":[]}'
+        if path==READ:
+            if not self.pg.live or not self.pg.branch:
+                return 403,b'{"code":"42501","message":"Clinical chart access denied"}'
+            return 200,b'{"kind":"ok","items":[]}'
         raise AssertionError("unexpected path")
 
 class RealAdapterContract(unittest.TestCase):
@@ -161,7 +164,7 @@ class RealAdapterContract(unittest.TestCase):
         self.assertFalse(self.pg.live)
         self.bridge.release(c);t.join(2)
         self.assertEqual(outcome,[(403,"STALE_SCOPE")])
-        self.assertEqual(self.http.calls,[READ])
+        self.assertEqual(self.http.calls,[READ,READ])
         self.assertTrue((self.root/("astra007-"+c+"-late-denied.json")).exists())
     def test_hold_branch_revocation_denies(self):
         c=self.arm("held-read")
@@ -178,6 +181,42 @@ class RealAdapterContract(unittest.TestCase):
         self.bridge.release(c);t.join(2)
         self.assertEqual(outcome,[(403,"STALE_SCOPE")])
         self.assertFalse(self.pg.branch)
+    def test_revoked_db_scope_but_api_still_allows_fails_closed(self):
+        c=self.arm("held-read")
+        outcome=[]
+        original=self.http.request
+        def unsafe_rpc(path,body,auth,key):
+            if path==READ:
+                self.http.calls.append(path)
+                return 200,b'{"kind":"ok","items":[]}'
+            return original(path,body,auth,key)
+        self.http.request=unsafe_rpc
+        def worker():
+            try:self.bridge.begin_read(c,self.read,jwt())
+            except Blocked as exc:outcome.append((exc.code,exc.reason))
+        t=threading.Thread(target=worker);t.start()
+        for _ in range(100):
+            if self.bridge.evidence(c)["state"]=="held":break
+            time.sleep(0.01)
+        self.bridge.transition(c,"revoke")
+        self.bridge.release(c);t.join(2)
+        self.assertEqual(outcome,[(503,"POST_REVOKE_API_WAS_ALLOWED")])
+    def test_unexpected_held_audit_write_refuses(self):
+        c=self.arm("held-read")
+        outcome=[]
+        def worker():
+            try:self.bridge.begin_read(c,self.read,jwt())
+            except Blocked as exc:outcome.append((exc.code,exc.reason))
+        t=threading.Thread(target=worker);t.start()
+        for _ in range(100):
+            if self.bridge.evidence(c)["state"]=="held":break
+            time.sleep(0.01)
+        self.pg.row["writeCount"]=1
+        self.pg.row["auditCount"]=1
+        self.bridge.transition(c,"revoke")
+        self.bridge.release(c);t.join(2)
+        self.assertEqual(outcome,[(503,"HELD_RESPONSE_UNEXPECTED_CLINICAL_WRITE")])
+
     def test_expired_held_does_not_return_200(self):
         c=self.arm("held-read",ttl=1)
         self.err("CONTROL_EXPIRED",self.bridge.begin_read,c,self.read,jwt())
