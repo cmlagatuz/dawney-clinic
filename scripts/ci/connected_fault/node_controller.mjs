@@ -47,9 +47,11 @@ export function readApprovedOperatorPacket(packetPath,verificationKeyPath){
    'cleanupReceiptPath','denialReceiptPath','approvalId','operationKind',
    'runtimeReceiptPath','freshSessionReceiptPath'])
   if(p.approval!=='ASTRA-009-SCOPE-PREAPPROVED'||
-     p.operationKind!=='postcommit-loss'||!UUID.test(p.approvalId)||
+     !['postcommit-loss','held-read'].includes(p.operationKind)||!UUID.test(p.approvalId)||
      !Number.isSafeInteger(p.approvedAt)||p.approvedAt>Date.now()||
-     p.expiresAt<=p.approvedAt||p.identity?.requestId!==null)
+     p.expiresAt<=p.approvedAt||
+     !(p.operationKind==='postcommit-loss'&&p.identity?.requestId===null ||
+       p.operationKind==='held-read'&&UUID.test(p.identity?.requestId)))
      fail('SCOPE_PREAPPROVAL_INVALID')
   for(const path of [p.runtimeReceiptPath,p.freshSessionReceiptPath])
    if(typeof path!=='string'||!path.startsWith('/'))fail('ATTESTATION_PATH_REQUIRED')
@@ -68,7 +70,8 @@ export function readApprovedOperatorPacket(packetPath,verificationKeyPath){
     typeof p.operatorId!=='string'||!RUN.test(p.operatorId))fail('PACKET_VALIDATION')
  exact(p.identity,['actorId','sessionId','branchId','petId','appointmentId','requestId','beforeRevision'])
  if(!['actorId','sessionId','branchId','petId','appointmentId'].every(k=>UUID.test(p.identity[k]))||
-    !(p.contractVersion==='ASTRA-009-v1'&&p.identity.requestId===null ||
+    !(p.contractVersion==='ASTRA-009-v1'&&
+      p.operationKind==='postcommit-loss'&&p.identity.requestId===null ||
       UUID.test(p.identity.requestId))||
     !Number.isSafeInteger(p.identity.beforeRevision)||p.identity.beforeRevision<0)fail('PACKET_IDENTITY')
  if(typeof p.cleanupReceiptPath!=='string'||!p.cleanupReceiptPath.startsWith('/')||
@@ -90,7 +93,9 @@ export function createFaultController(packet,fetchImpl=fetch){
  const endpoint=new URL(packet.controllerUrl)
  if(endpoint.hostname!=='127.0.0.1'||endpoint.protocol!=='http:'||endpoint.pathname!=='/')fail('LOOPBACK_ONLY')
  let id=packet.identity
- let nonceBound=false, verifiedRuntime=false, verifiedFresh=false
+ let nonceBound=packet.contractVersion==='ASTRA-009-v1'&&
+   packet.operationKind==='held-read'&&UUID.test(packet.identity.requestId)
+ let verifiedRuntime=false, verifiedFresh=false
  const checkSignedScope=(proof)=>{
   for(const k of ['runId','sourceSha','actorId','sessionId','branchId','petId','appointmentId'])
    if(proof[k]!==((k in packet)?packet[k]:packet.identity[k]))
@@ -164,8 +169,9 @@ export function createFaultController(packet,fetchImpl=fetch){
      'authLive','postgrestLive','storageLive','tlsAliasTrusted','denyAllEgress',
      'operatorApproved','sourceTreeVerified'])
    checkSignedScope(runtime)
+   const scopeNonce=packet.operationKind==='held-read'?id.requestId:null
    if(runtime.kind!=='isolated-runtime-attestation'||runtime.approvalId!==packet.approvalId||
-      runtime.requestId!==null||runtime.pgMajor!==17||
+      runtime.requestId!==scopeNonce||runtime.pgMajor!==17||
       runtime.migrationCount!==23||!['authLive','postgrestLive','storageLive',
       'tlsAliasTrusted','denyAllEgress','operatorApproved','sourceTreeVerified']
         .every(k=>runtime[k]===true))fail('INDEPENDENT_RUNTIME_ATTESTATION_REQUIRED')
@@ -175,7 +181,7 @@ export function createFaultController(packet,fetchImpl=fetch){
      'freshSignedIn','newAuthSession','independentReadback','noBlindRetry'])
    checkSignedScope(fresh)
    if(fresh.kind!=='fresh-session-readiness'||fresh.approvalId!==packet.approvalId||
-     fresh.requestId!==null||!['freshProfileCreated','freshSignedIn',
+     fresh.requestId!==scopeNonce||!['freshProfileCreated','freshSignedIn',
      'newAuthSession','independentReadback','noBlindRetry'].every(k=>fresh[k]===true))
       fail('INDEPENDENT_FRESH_SESSION_ATTESTATION_REQUIRED')
    verifiedRuntime=true;verifiedFresh=true
@@ -210,6 +216,8 @@ export function createFaultController(packet,fetchImpl=fetch){
   },
   async armHeldResponse(identity){
    assertIdentity(identity)
+   if(packet.contractVersion!=='ASTRA-009-v1'||packet.operationKind!=='held-read')
+      fail('HELD_SCOPE_PREAPPROVAL_REQUIRED')
    if(held)fail('HELD_CONTROL_REPLAY')
    if(!verifiedRuntime||!verifiedFresh)fail('INDEPENDENT_READINESS_REQUIRED')
    held=await arm('held-read')
