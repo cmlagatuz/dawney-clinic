@@ -208,10 +208,10 @@ class FaultFixtures(unittest.TestCase):
     def test_double_cleanup_and_private_file_permissions(self):
         self.assertEqual(self.db.stat().st_mode & 0o777,0o600)
         self.assertEqual(self.key.stat().st_mode & 0o777,0o600)
-        cid=self.arm("postcommit-loss",ttl=1)
+        cid=self.arm("postcommit-loss",ttl=500)
         status,body=self.send("POST","/v1/fixture/cleanup",{})
         self.assertEqual((status,body["error"]),(409,"ARMED_CONTROL_ACTIVE"))
-        time.sleep(0.03)
+        time.sleep(0.65)
         status,body=self.send("POST","/v1/fixture/cleanup",{})
         self.assertEqual(status,200)
         self.assertEqual(body["residual"],{"session":0,"clinical":0,"control":0,"event":0})
