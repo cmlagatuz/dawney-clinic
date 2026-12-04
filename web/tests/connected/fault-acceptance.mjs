@@ -1,3 +1,4 @@
+import {requireCanonicalAuditReceiptId} from './receipt-id.mjs'
 // CLOUD-004 bounded browser acceptance pending ASTRA-006 exact connected handoff.
 // No HTTP injection, local fake API, session mutation, or simulated response.
 // This module deliberately BLOCKS until a reviewed runtime adapter is supplied.
@@ -39,6 +40,7 @@ export function verifyClinicalReceipt(receipt,{nonce,branchId,actorId,visitId,re
  assert.equal(receipt?.writeCount,1)
  assert.equal(receipt?.auditCount,1)
  assert.equal(receipt?.persisted,true)
+ requireCanonicalAuditReceiptId(receipt?.receiptId)
  return true
 }
 export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBranch}){
@@ -89,7 +91,7 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
   const receipt=await fault.verifySingleClinicalWrite(scoped,scoped.requestId)
   verifyClinicalReceipt(receipt,{nonce:scoped.requestId,branchId:scoped.branchId,
    actorId:scoped.actorId,visitId:scoped.appointmentId,revision:scoped.beforeRevision})
-  if(receipt.runId!==scoped.runId||receipt.petId!==scoped.petId||!uuid.test(receipt.receiptId))
+  if(receipt.runId!==scoped.runId||receipt.petId!==scoped.petId||requireCanonicalAuditReceiptId(receipt.receiptId)!==receipt.receiptId)
    throw blocked('receipt custody or pet identity unverified')
   mark('clinical-uncertain-receipt')
   const fresh=await freshSessionReadback({identity:scoped,nonce:scoped.requestId})
