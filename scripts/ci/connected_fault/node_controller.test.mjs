@@ -3,22 +3,26 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,chmodSync,rmSync,symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createHmac} from 'node:crypto'
+import {generateKeyPairSync,sign as signData} from 'node:crypto'
 import {readApprovedOperatorPacket,createFaultController} from './node_controller.mjs'
 
 const u=(prefix)=>prefix.repeat(8)+'-'+prefix.repeat(4)+'-4'+prefix.repeat(3)+'-8'+prefix.repeat(3)+'-'+prefix.repeat(12)
 const ID={actorId:u('a'),sessionId:u('b'),branchId:u('c'),petId:u('d'),
  appointmentId:u('e'),requestId:u('f'),beforeRevision:0}
-const sign=(body,key)=>({body:JSON.stringify(body),hmacSha256:createHmac('sha256',key).update(JSON.stringify(body)).digest('hex')})
+const sign=(body,key)=>{
+ const raw=JSON.stringify(body)
+ return {body:raw,ed25519Signature:signData(null,Buffer.from(raw,'utf8'),key).toString('base64')}
+}
 function fixture(){
  const root=mkdtempSync(join(tmpdir(),'astra008-node-'))
  chmodSync(root,0o700)
- const key=Buffer.alloc(48,42)
+ const {publicKey,privateKey}=generateKeyPairSync('ed25519')
+ const key=privateKey
  const paths={key:join(root,'sign.key'),control:join(root,'control.key'),
   packet:join(root,'packet.json'),cleanup:join(root,'cleanup.json'),
   denial:join(root,'denial.json')}
  function save(path,content){writeFileSync(path,content,{mode:0o600});chmodSync(path,0o600)}
- save(paths.key,key)
+ save(paths.key,publicKey.export({format:'pem',type:'spki'}))
  save(paths.control,'synthetic-control-only-very-long-0000000000')
  const body={contractVersion:'ASTRA-008-v1',
   approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',
@@ -58,7 +62,7 @@ test('symbolic link packet and nonprivate parent are rejected',()=>{
 test('tampered packet is rejected',()=>{
  const f=fixture();try{
   f.body.identity.actorId=u('1');f.emit()
-  writeFileSync(f.paths.packet,JSON.stringify({body:JSON.stringify(f.body),hmacSha256:'f'.repeat(64)}))
+  writeFileSync(f.paths.packet,JSON.stringify({body:JSON.stringify(f.body),ed25519Signature:'A'.repeat(86)+'=='}))
   assert.throws(()=>readApprovedOperatorPacket(f.paths.packet,f.paths.key),/PACKET_SIGNATURE/)
  }finally{f.cleanup()}
 })
