@@ -201,6 +201,8 @@ class RealAdapterContract(unittest.TestCase):
         self.err("REQUEST_ALREADY_RESERVED",self.bridge.arm,"postcommit-loss",dict(IDENT),3)
         # Distinct isolated bridge where control expires before dispatch.
         other=dict(IDENT,requestId=A)
+        self.pg.row={"writeCount":0,"auditCount":0,"revision":None,
+                     "draftId":None,"receiptId":None}
         d=self.bridge.arm("postcommit-loss",other,1)["controlId"]
         self.bridge.controls[d]["expires"]=time.monotonic()-1
         raw=self.raw.replace(N.encode(),A.encode())
