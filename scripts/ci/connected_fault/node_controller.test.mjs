@@ -63,7 +63,7 @@ test('tampered packet is rejected',()=>{
  const f=fixture();try{
   f.body.identity.actorId=u('1');f.emit()
   writeFileSync(f.paths.packet,JSON.stringify({body:JSON.stringify(f.body),ed25519Signature:'A'.repeat(86)+'=='}))
-  assert.throws(()=>readApprovedOperatorPacket(f.paths.packet,f.paths.key),/PACKET_SIGNATURE/)
+  assert.throws(()=>readApprovedOperatorPacket(f.paths.packet,f.paths.key),/EVIDENCE_SIGNATURE/)
  }finally{f.cleanup()}
 })
 test('remote endpoint refused even when signed',()=>{
