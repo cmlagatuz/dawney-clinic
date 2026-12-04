@@ -33,7 +33,7 @@ export function readApprovedOperatorPacket(packetPath,signatureKeyPath){
  if(!same(expected,envelope.hmacSha256))fail('PACKET_SIGNATURE')
  const p=JSON.parse(envelope.body)
  exact(p,['contractVersion','approval','evidenceClass','runId','sourceSha','controllerUrl',
-          'expiresAt','operatorId','syntheticOnly','identity','controlKeyPath','cleanupReceiptPath'])
+          'expiresAt','operatorId','syntheticOnly','identity','controlKeyPath','cleanupReceiptPath','denialReceiptPath'])
  if(p.contractVersion!=='ASTRA-008-v1'||
     p.approval!=='ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY'||
     p.evidenceClass!=='isolated-real-stack-operator-packet'||
@@ -45,10 +45,23 @@ export function readApprovedOperatorPacket(packetPath,signatureKeyPath){
  exact(p.identity,['actorId','sessionId','branchId','petId','appointmentId','requestId','beforeRevision'])
  if(!['actorId','sessionId','branchId','petId','appointmentId','requestId'].every(k=>UUID.test(p.identity[k]))||
     !Number.isSafeInteger(p.identity.beforeRevision)||p.identity.beforeRevision<0)fail('PACKET_IDENTITY')
+ if(typeof p.cleanupReceiptPath!=='string'||!p.cleanupReceiptPath.startsWith('/')||
+    typeof p.denialReceiptPath!=='string'||!p.denialReceiptPath.startsWith('/'))fail('EVIDENCE_PATHS')
  const secret=privateRead(p.controlKeyPath).toString('utf8').trim()
  if(secret.length<32)fail('CONTROL_KEY')
- privateRead(p.cleanupReceiptPath) // signed independent fixture-disposition evidence owned by operator
- return Object.freeze({...p,identity:Object.freeze({...p.identity}),controlKey:secret})
+ // Cleanup/denial receipts do not exist at startup. They are independently
+ // signed after the corresponding real operator verification completes.
+ return Object.freeze({...p,identity:Object.freeze({...p.identity}),controlKey:secret,
+                       signingKeyPath:signatureKeyPath})
+}
+function readSignedEvidence(path,keyPath){
+ const key=privateRead(keyPath)
+ const envelope=JSON.parse(privateRead(path).toString('utf8'))
+ exact(envelope,['body','hmacSha256'])
+ if(typeof envelope.body!=='string'||typeof envelope.hmacSha256!=='string')fail('EVIDENCE_ENVELOPE')
+ if(!same(createHmac('sha256',key).update(envelope.body).digest('hex'),envelope.hmacSha256))
+   fail('EVIDENCE_SIGNATURE')
+ return JSON.parse(envelope.body)
 }
 export function createFaultController(packet,fetchImpl=fetch){
  if(!packet||packet.contractVersion!=='ASTRA-008-v1'||packet.syntheticOnly!==true)fail('PACKET_REQUIRED')
@@ -142,14 +155,47 @@ export function createFaultController(packet,fetchImpl=fetch){
    if(r.released!==true)fail('RELEASE_NOT_PROVEN')
    return r
   },
-  async verifyServerDenial(){
-   fail('INDEPENDENT_BROWSER_403_AND_AUDIT_RECEIPT_REQUIRED')
+  async verifyServerDenial(control,identity){
+   assertIdentity(identity)
+   if(control?.controlId!==held)fail('HELD_CONTROL_SCOPE')
+   const observed=await request('/_astra007/state',{controlId:held})
+   if(observed.state!=='consumed'||observed.runId!==packet.runId)fail('DENIAL_CONTROL_STATE')
+   const proof=readSignedEvidence(packet.denialReceiptPath,packet.signingKeyPath)
+   exact(proof,['kind','runId','sourceSha','actorId','sessionId','branchId',
+                'appointmentId','requestId','controlId','serverHeld','wasReleased',
+                'authorizationDenied','oldScopeRowsAfter','oldScopeActionsAfter',
+                'newScopeCorrect','privilegedWriteCountAfter','independentAuditConfirmed'])
+   if(proof.kind!=='held-denial'||proof.runId!==packet.runId||proof.sourceSha!==packet.sourceSha||
+      proof.actorId!==id.actorId||proof.sessionId!==id.sessionId||
+      proof.branchId!==id.branchId||proof.appointmentId!==id.appointmentId||
+      proof.requestId!==id.requestId||proof.controlId!==held||
+      proof.serverHeld!==true||proof.wasReleased!==true||
+      proof.authorizationDenied!==true||proof.oldScopeRowsAfter!==0||
+      proof.oldScopeActionsAfter!==0||proof.newScopeCorrect!==true||
+      proof.privilegedWriteCountAfter!==0||proof.independentAuditConfirmed!==true)
+     fail('SIGNED_DENIAL_EVIDENCE_INCOMPLETE')
+   return proof
   },
   async verifyCleanedControls(identity){
    assertIdentity(identity)
    const r=await request('/_astra007/cleanup',{})
-   if(r.requiresIndependentCleanup!==true)fail('CLEANUP_RESPONSE_MALFORMED')
-   fail('INDEPENDENT_AUTH_DB_STORAGE_CLEANUP_SIGNOFF_REQUIRED')
+   if(r.requiresIndependentCleanup!==true||r.clinicalRowsDeleted!==false||
+      r.authUsersDeleted!==false||r.storageObjectsDeleted!==false)
+     fail('CLEANUP_RESPONSE_MALFORMED')
+   const proof=readSignedEvidence(packet.cleanupReceiptPath,packet.signingKeyPath)
+   exact(proof,['kind','runId','sourceSha','actorId','sessionId','branchId',
+                'appointmentId','requestId','dbResidual','authResidual',
+                'storageResidual','mailpitResidual','profilesResidual','gatewayStopped',
+                'operatorVerified'])
+   if(proof.kind!=='fixture-disposition'||proof.runId!==packet.runId||
+      proof.sourceSha!==packet.sourceSha||proof.actorId!==id.actorId||
+      proof.sessionId!==id.sessionId||proof.branchId!==id.branchId||
+      proof.appointmentId!==id.appointmentId||proof.requestId!==id.requestId||
+      !['dbResidual','authResidual','storageResidual','mailpitResidual','profilesResidual']
+         .every(k=>proof[k]===0)||
+      proof.gatewayStopped!==true||proof.operatorVerified!==true)
+     fail('INDEPENDENT_CLEANUP_NOT_ATTESTED')
+   return proof
   }
  })
 }
