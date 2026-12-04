@@ -18,13 +18,20 @@ export function validateOriginalBrowserRpc(payload,identity,kind){
  }else check(kind==='read'&&['drafts','appointments'].includes(payload.p_section))
  return true
 }
-export function assertPacketAgainstRunner(packet,p){
+export function assertPacketAgainstRunner(packet,p,which){
  check(packet&&p&&['ASTRA-008-v1','ASTRA-009-v1'].includes(packet.contractVersion)&&packet.runId===p.runId&&
   packet.sourceSha===p.combinedSha&&packet.syntheticOnly===true&&
   packet.identity?.branchId===p.branchId&&packet.identity?.petId===p.checkedInPetId&&
   packet.identity?.appointmentId===p.checkedInVisitId&&
   ['actorId','sessionId','branchId','petId','appointmentId'].every(k=>uuid.test(packet.identity[k]))&&
-  (packet.contractVersion==='ASTRA-009-v1' ? packet.identity.requestId===null : uuid.test(packet.identity.requestId))&&
+  (packet.contractVersion==='ASTRA-009-v1' ?
+    (packet.operationKind==='postcommit-loss'&&packet.identity.requestId===null ||
+     packet.operationKind==='held-read'&&uuid.test(packet.identity.requestId) ||
+     which===undefined&&packet.operationKind===undefined&&packet.identity.requestId===null)
+    : uuid.test(packet.identity.requestId))&&
+  (which===undefined || packet.contractVersion==='ASTRA-009-v1'&&
+    (which==='clinical'&&packet.operationKind==='postcommit-loss' ||
+     which==='late'&&packet.operationKind==='held-read'))&&
   Number.isSafeInteger(packet.identity.beforeRevision)&&packet.identity.beforeRevision>=0)
  return true
 }
@@ -44,14 +51,13 @@ export async function loadFaultOperatorPacket(p,which){
  let packet
  try{packet=module.readApprovedOperatorPacket(packetPath,verificationKeyPath)}
  catch{throw blocked()}
- assertPacketAgainstRunner(packet,p)
+ assertPacketAgainstRunner(packet,p,which)
  return Object.freeze({packet,module,identity:packet.identity})
 }
 export function createFaultController(trusted){
  check(trusted&&typeof trusted.module?.createFaultController==='function')
- // ASTRA deliberately ships readiness=false. Never mutate or wrap this into a
- // self-asserted accepted adapter. External PM/SOL readiness must be implemented
- // and reviewed on a later combined candidate before any connected run.
+ // Readiness starts false; only ASTRA's independently Ed25519-verified
+ // evidence can change the controller's internal read-only getters.
  return trusted.module.createFaultController(trusted.packet)
 }
 
@@ -91,4 +97,32 @@ export async function authorizeObservedBrowserNonce(controller,payload,{
    receipt?.requestId===nonce);
  }catch{throw blocked()}
  return receipt;
+}
+
+/** Admission of a held-read controller is gated on ASTRA's independently
+ * Ed25519-verified runtime and fresh-session receipts, before browser actions.
+ * No flags are assigned, no mock adapter substituted, and a verifier exception
+ * is always a BLOCKED prerequisite rather than a false browser FAIL. */
+export function verifySignedHeldReadiness(controller){
+ check(controller?.contractVersion==='ASTRA-009-v1' &&
+  controller?.approval==='ASTRA-009-SCOPE-PREAPPROVED'&&
+  controller?.evidenceClass==='real-isolated-connected-api'&&
+  typeof controller.verifyIndependentReadiness==='function');
+ let proof;
+ try{proof=controller.verifyIndependentReadiness()}catch{throw blocked()}
+ check(proof?.runtimeAttested===true&&proof?.freshSessionCapable===true&&
+   controller.runtimeAttested===true&&controller.freshSessionCapable===true);
+ return controller;
+}
+
+/** Construct cleanup scope only from the stage-two original browser nonce.
+ * This function does NOT attest a signature: callers must invoke it only after
+ * ASTRA's verified authorizeObservedBrowserNonce and original-POST matching. */
+export function bindClinicalCleanupRequest(identity,authorized,observedNonce){
+ check(identity&&identity.requestId===null&&uuid.test(observedNonce)&&
+  authorized?.requestId===observedNonce&&
+  uuid.test(identity.actorId)&&uuid.test(identity.sessionId)&&
+  uuid.test(identity.branchId)&&uuid.test(identity.petId)&&
+  uuid.test(identity.appointmentId));
+ return Object.freeze({...identity,requestId:observedNonce});
 }
