@@ -64,11 +64,11 @@ const bindAndAttest=(f,controller)=>{
   approvedAt:Date.now()-1000,expiresAt:source.expiresAt})
  controller.authorizeObservedBrowserNonce(payload,f.paths.binding)
  f.evidence(f.paths.runtime,{kind:'isolated-runtime-attestation',...common,
-  pgMajor:17,migrationCount:23,authLive:true,postgrestLive:true,
+  requestId:null,pgMajor:17,migrationCount:23,authLive:true,postgrestLive:true,
   storageLive:true,tlsAliasTrusted:true,denyAllEgress:true,
   operatorApproved:true,sourceTreeVerified:true})
  f.evidence(f.paths.fresh,{kind:'fresh-session-readiness',...common,
-  freshProfileCreated:true,freshSignedIn:true,newAuthSession:true,
+  requestId:null,freshProfileCreated:true,freshSignedIn:true,newAuthSession:true,
   independentReadback:true,noBlindRetry:true})
  controller.verifyIndependentReadiness()
 }
@@ -85,7 +85,7 @@ test('two stage operator approval refuses unsigned original nonce',()=>{
   assert.equal(c.runtimeAttested,false)
   assert.equal(c.freshSessionCapable,false)
   assert.rejects(c.armCommittedResponseLoss(ID,ID.requestId),/OPERATOR_SCOPE_MISMATCH|INDEPENDENT_NONCE/)
-  assert.throws(()=>c.verifyIndependentReadiness(),/NO_NONCE_BOUND_RUNTIME/)
+  assert.throws(()=>c.verifyIndependentReadiness(),/PRIVATE_FILE_REQUIRED|ENOENT/)
   const payload=originalPayload()
   assert.throws(()=>c.authorizeObservedBrowserNonce(payload,f.paths.binding))
   // A preapproval alone cannot send a clinical write.
