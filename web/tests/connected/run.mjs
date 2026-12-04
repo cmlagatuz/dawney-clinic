@@ -936,7 +936,7 @@ try{
   const trusted=await loadFaultOperatorPacket(p,'late')
   const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
   const identity={...trusted.identity,runId:p.runId,oldActor:trusted.identity.actorId,
-   newActor:'administrator',oldScopeMarker:draft+' uncertain',
+   newActor:'administrator',oldScopeMarker:draft,
    uiTransition:'account-switch',
    nativeSwitchAccount:async(u,login)=>{
     await u.click('Sign out','.sidebar')
