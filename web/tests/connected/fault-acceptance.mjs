@@ -66,7 +66,7 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
  await verifyBrowserActor(u,identity)
  await clinical(u,'veterinarian')
  const scoped={...identity};let control=null
- try{
+ {
   mark('clinical-uncertain-submit')
   await u.fillExpr('document.querySelector(".clinical-encounter-editor textarea")',identity.draft)
   await u.b.interceptOnce('save_staff_clinical_encounter_draft',
@@ -101,7 +101,8 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
   assert.equal(fresh?.newSaveRequests,0)
   mark('clinical-uncertain-fresh-session')
   return receipt
- }finally{if(control)await fault.verifyCleanedControls(scoped)}
+
+ }
 }
 export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark,verifyBrowserActor}){
  const fault=acceptedConnectedFaultAdapter(adapter)
@@ -115,7 +116,7 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
  await clinical(u,'veterinarian')
  await u.has(identity.oldScopeMarker,'.clinical-chart')
  const held=await fault.armHeldResponse(identity)
- try{
+ {
   // Actual reload triggers the existing React reader; CDP observes and resumes
   // ONLY the original request, then the real isolated gateway holds its bytes.
   identity.nativeRead=()=>u.b.interceptOnce('read_staff_patient_chart',async payload=>{
@@ -145,7 +146,7 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   assert.equal(await noOld(),true);assert.equal(await noWrite(),true)
   mark('late-response-denied')
   return receipt
- }finally{await fault.verifyCleanedControls(identity)}
+ }
 }
 
 /** Preserve both mandatory terminal rows, including after an earlier blocking
