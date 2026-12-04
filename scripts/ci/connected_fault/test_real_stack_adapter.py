@@ -216,6 +216,21 @@ class RealAdapterContract(unittest.TestCase):
                  "commit-ack-lost",{"requestId":N})
         self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),1)
 
+    def test_tampered_receipt_identifier_rejected(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        self.pg.row["receiptId"]=A
+        self.err("RECEIPT_UNVERIFIED",self.bridge.receipt,c)
+
+    def test_tampered_receipt_revision_rejected(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        path=self.root/("astra007-"+c+"-commit-ack-lost.json")
+        event=json.loads(path.read_text())
+        event["revision"]=17
+        path.write_text(json.dumps(event))
+        self.err("RECEIPT_UNVERIFIED",self.bridge.receipt,c)
+
     def test_same_control_reused_refuses_without_second_rpc(self):
         c=self.arm();self.bridge.write(c,self.raw,jwt())
         self.err("CONTROL_USED",self.bridge.write,c,self.raw,jwt())
