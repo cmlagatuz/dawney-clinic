@@ -17,7 +17,7 @@ import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
 import {FAULT_IDS,faultResultRows,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
-import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation} from './fault-controller.mjs'
+import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation,authorizeObservedBrowserNonce} from './fault-controller.mjs'
 import {withFaultChromium} from './fault-chromium.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
@@ -909,10 +909,13 @@ try{
  // reviewed ASTRA-008 contract must BLOCK, never degrade to a mock PASS.
  await run('clinical-uncertain',async()=>{
   const trusted=await loadFaultOperatorPacket(p,'clinical')
-  const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
+  const adapter=createFaultController(trusted)
+  // ASTRA-009 starts with requestId:null; the real React-generated nonce is
+  // authorized by an independent Ed25519 signer while the POST is paused.
   const identity={...trusted.identity,runId:p.runId,draft:draft+' uncertain'}
   await faultBrowser(async u=>clinicalUncertainBrowser({
    u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor,
+   authorizeNonce:authorizeObservedBrowserNonce,
    freshSessionReadback:async ({identity:original})=>browser(async fresh=>{
     // browser() always starts an entirely new disposable Chromium profile.
     await signIn(fresh,'veterinarian')
