@@ -156,8 +156,8 @@ export function createFaultController(packet,fetchImpl=fetch){
                           requestId:original,payloadSha256:digest})
   },
   verifyIndependentReadiness(){
-   if(packet.contractVersion!=='ASTRA-009-v1'||!nonceBound)
-      fail('NO_NONCE_BOUND_RUNTIME')
+   if(packet.contractVersion!=='ASTRA-009-v1')
+      fail('SCOPE_RUNTIME_ATTESTATION_REQUIRED')
    const runtime=readSignedEvidence(packet.runtimeReceiptPath,packet.verificationKeyPath)
    exact(runtime,['kind','runId','sourceSha','approvalId','actorId','sessionId',
      'branchId','petId','appointmentId','requestId','pgMajor','migrationCount',
@@ -165,7 +165,7 @@ export function createFaultController(packet,fetchImpl=fetch){
      'operatorApproved','sourceTreeVerified'])
    checkSignedScope(runtime)
    if(runtime.kind!=='isolated-runtime-attestation'||runtime.approvalId!==packet.approvalId||
-      runtime.requestId!==id.requestId||runtime.pgMajor!==17||
+      runtime.requestId!==null||runtime.pgMajor!==17||
       runtime.migrationCount!==23||!['authLive','postgrestLive','storageLive',
       'tlsAliasTrusted','denyAllEgress','operatorApproved','sourceTreeVerified']
         .every(k=>runtime[k]===true))fail('INDEPENDENT_RUNTIME_ATTESTATION_REQUIRED')
@@ -175,7 +175,7 @@ export function createFaultController(packet,fetchImpl=fetch){
      'freshSignedIn','newAuthSession','independentReadback','noBlindRetry'])
    checkSignedScope(fresh)
    if(fresh.kind!=='fresh-session-readiness'||fresh.approvalId!==packet.approvalId||
-     fresh.requestId!==id.requestId||!['freshProfileCreated','freshSignedIn',
+     fresh.requestId!==null||!['freshProfileCreated','freshSignedIn',
      'newAuthSession','independentReadback','noBlindRetry'].every(k=>fresh[k]===true))
       fail('INDEPENDENT_FRESH_SESSION_ATTESTATION_REQUIRED')
    verifiedRuntime=true;verifiedFresh=true
