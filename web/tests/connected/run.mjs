@@ -924,7 +924,8 @@ try{
     return {
      draftVisible:await fresh.b.value('document.querySelector(".clinical-encounter-editor textarea")?.value==='+q(original.draft)),
      originalReceiptFound:await fresh.b.value('document.querySelector(".clinical-encounter-editor")?.innerText.includes("Previous own receipt found.")'),
-     revision:original.beforeRevision+1,
+     // Read revision from actual rendered chart, never echo expected identity.
+     revision:await fresh.b.value('(()=>{const t=document.querySelector(".clinical-inline-warning")?.textContent||"";const m=/Authoritative draft revision (\\d+)/.exec(t);return m?Number(m[1]):null})()'),
      newSaveRequests:await fresh.requests('/rest/v1/rpc/save_staff_clinical_encounter_draft')
     }
    })
