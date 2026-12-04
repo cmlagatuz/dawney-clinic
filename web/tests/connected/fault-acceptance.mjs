@@ -24,7 +24,7 @@ export function acceptedConnectedFaultAdapter(value){
    throw blocked('ASTRA-006 reviewed REAL connected fault/runtime contract absent')
  for(const method of [
   'armCommittedResponseLoss','verifyCommittedLoss','verifySingleClinicalWrite',
-  'armHeldResponse','awaitRealServerHold','transitionRealSession',
+  'armHeldResponse','beginHeldBrowserRead','awaitRealServerHold','transitionRealSession',
   'releaseHeldResponse','verifyServerDenial','verifyCleanedControls'
  ])if(typeof value[method]!=='function')throw blocked('required fault method absent: '+method)
  return value
@@ -97,6 +97,10 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
  try{
   await signIn(u,'veterinarian')
   await clinical(u,'veterinarian')
+  await u.has(identity.oldScopeMarker,'.clinical-chart')
+  // Trigger a genuine clinical API read from the rendered browser; ASTRA must
+  // attest its request/control ID at the server before calling it held.
+  await fault.beginHeldBrowserRead(u,held,identity)
   mark('late-response-request')
   await fault.awaitRealServerHold(held)
   // Requires ASTRA's genuine session revocation or server-enforced branch switch,
@@ -113,6 +117,7 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   mark('late-response-context-change')
   // Old privileged rows/capabilities must already be absent before release.
   assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(identity.oldScopeMarker)+')'),true)
+  assert.equal(await u.b.value('!Array.from(document.querySelectorAll(".clinical-encounter-editor button")).some(e=>!e.disabled&&e.textContent.includes("Save encounter DRAFT"))'),true)
   mark('late-response-stale-ui-clear')
   await fault.releaseHeldResponse(held)
   const receipt=await fault.verifyServerDenial(held,identity)
