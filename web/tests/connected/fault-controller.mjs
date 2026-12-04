@@ -121,6 +121,9 @@ export function verifySignedHeldReadiness(controller){
 export function bindClinicalCleanupRequest(identity,authorized,observedNonce){
  check(identity&&identity.requestId===null&&uuid.test(observedNonce)&&
   authorized?.requestId===observedNonce&&
+  authorized?.runId===identity.runId&&uuid.test(authorized?.approvalId)&&
+  typeof authorized?.payloadSha256==='string'&&
+  /^[a-f0-9]{64}$/.test(authorized.payloadSha256)&&
   uuid.test(identity.actorId)&&uuid.test(identity.sessionId)&&
   uuid.test(identity.branchId)&&uuid.test(identity.petId)&&
   uuid.test(identity.appointmentId));
