@@ -192,6 +192,19 @@ class FaultFixtures(unittest.TestCase):
             self.assertEqual(body["branch"],BRANCH)
         self.assertEqual(self.sql("SELECT count(*) FROM event WHERE kind='held-read-released'"),[(1,)])
 
+    def test_expired_held_read_refuses_within_own_ttl(self):
+        cid=self.arm("held-read",ttl=150)
+        started=time.monotonic()
+        status,body=self.held(cid)
+        elapsed=time.monotonic()-started
+        self.assertEqual((status,body["error"]),(409,"CONTROL_EXPIRED"))
+        self.assertLess(elapsed,2.0)
+        self.assertEqual(self.sql("SELECT count(*) FROM event WHERE kind='held-read-released'"),[(0,)])
+        status,body=self.send("GET","/v1/control/state?control_id="+cid)
+        self.assertEqual(body["state"],"consumed")
+        status,body=self.send("POST","/v1/control/release",{"control_id":cid})
+        self.assertEqual((status,body["error"]),(409,"NOT_HELD"))
+
     def test_hold_must_be_held_before_release(self):
         cid=self.arm("held-read")
         status,body=self.send("POST","/v1/control/release",{"control_id":cid})
