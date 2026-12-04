@@ -1,7 +1,7 @@
 // ASTRA-008 private Node-only operator control interface.
 // Never import this into browser bundles. No credentials are delivered to DOM.
 import {readFileSync, statSync, lstatSync} from 'node:fs'
-import {createPublicKey, verify} from 'node:crypto'
+import {createPublicKey, verify, createHash} from 'node:crypto'
 import {resolve,dirname} from 'node:path'
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -41,10 +41,25 @@ const verifySigned=(envelope,verifyKeyPath)=>{
 export function readApprovedOperatorPacket(packetPath,verificationKeyPath){
  const envelope=JSON.parse(privateRead(packetPath).toString('utf8'))
  const p=verifySigned(envelope,verificationKeyPath)
- exact(p,['contractVersion','approval','evidenceClass','runId','sourceSha','controllerUrl',
-          'expiresAt','operatorId','syntheticOnly','identity','controlKeyPath','cleanupReceiptPath','denialReceiptPath'])
- if(p.contractVersion!=='ASTRA-008-v1'||
-    p.approval!=='ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY'||
+ if(p.contractVersion==='ASTRA-009-v1'){
+  exact(p,['contractVersion','approval','evidenceClass','runId','sourceSha','controllerUrl',
+   'expiresAt','approvedAt','operatorId','syntheticOnly','identity','controlKeyPath',
+   'cleanupReceiptPath','denialReceiptPath','approvalId','operationKind',
+   'runtimeReceiptPath','freshSessionReceiptPath'])
+  if(p.approval!=='ASTRA-009-SCOPE-PREAPPROVED'||
+     p.operationKind!=='postcommit-loss'||!UUID.test(p.approvalId)||
+     !Number.isSafeInteger(p.approvedAt)||p.approvedAt>Date.now()||
+     p.expiresAt<=p.approvedAt||p.identity?.requestId!==null)
+     fail('SCOPE_PREAPPROVAL_INVALID')
+  for(const path of [p.runtimeReceiptPath,p.freshSessionReceiptPath])
+   if(typeof path!=='string'||!path.startsWith('/'))fail('ATTESTATION_PATH_REQUIRED')
+ }else{
+  exact(p,['contractVersion','approval','evidenceClass','runId','sourceSha','controllerUrl',
+          'expiresAt','operatorId','syntheticOnly','identity','controlKeyPath',
+          'cleanupReceiptPath','denialReceiptPath'])
+ }
+ if(!['ASTRA-008-v1','ASTRA-009-v1'].includes(p.contractVersion)||
+    !['ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY','ASTRA-009-SCOPE-PREAPPROVED'].includes(p.approval)||
     p.evidenceClass!=='isolated-real-stack-operator-packet'||
     p.syntheticOnly!==true||!RUN.test(p.runId)||!SHA.test(p.sourceSha)||
     p.controllerUrl===undefined||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(p.controllerUrl)||
@@ -52,7 +67,9 @@ export function readApprovedOperatorPacket(packetPath,verificationKeyPath){
     p.expiresAt<=Date.now()||p.expiresAt>Date.now()+15*60*1000||
     typeof p.operatorId!=='string'||!RUN.test(p.operatorId))fail('PACKET_VALIDATION')
  exact(p.identity,['actorId','sessionId','branchId','petId','appointmentId','requestId','beforeRevision'])
- if(!['actorId','sessionId','branchId','petId','appointmentId','requestId'].every(k=>UUID.test(p.identity[k]))||
+ if(!['actorId','sessionId','branchId','petId','appointmentId'].every(k=>UUID.test(p.identity[k]))||
+    !(p.contractVersion==='ASTRA-009-v1'&&p.identity.requestId===null ||
+      UUID.test(p.identity.requestId))||
     !Number.isSafeInteger(p.identity.beforeRevision)||p.identity.beforeRevision<0)fail('PACKET_IDENTITY')
  if(typeof p.cleanupReceiptPath!=='string'||!p.cleanupReceiptPath.startsWith('/')||
     typeof p.denialReceiptPath!=='string'||!p.denialReceiptPath.startsWith('/'))fail('EVIDENCE_PATHS')
@@ -68,10 +85,17 @@ function readSignedEvidence(path,verificationKeyPath){
                      verificationKeyPath)
 }
 export function createFaultController(packet,fetchImpl=fetch){
- if(!packet||packet.contractVersion!=='ASTRA-008-v1'||packet.syntheticOnly!==true)fail('PACKET_REQUIRED')
+ if(!packet||!['ASTRA-008-v1','ASTRA-009-v1'].includes(packet.contractVersion)||
+    packet.syntheticOnly!==true)fail('PACKET_REQUIRED')
  const endpoint=new URL(packet.controllerUrl)
  if(endpoint.hostname!=='127.0.0.1'||endpoint.protocol!=='http:'||endpoint.pathname!=='/')fail('LOOPBACK_ONLY')
- const id=packet.identity
+ let id=packet.identity
+ let nonceBound=false, verifiedRuntime=false, verifiedFresh=false
+ const checkSignedScope=(proof)=>{
+  for(const k of ['runId','sourceSha','actorId','sessionId','branchId','petId','appointmentId'])
+   if(proof[k]!==((k in packet)?packet[k]:packet.identity[k]))
+     fail('SIGNED_SCOPE_MISMATCH')
+ }
  const request=async(route,data)=>{
   if(Date.now()>=packet.expiresAt)fail('PACKET_EXPIRED')
   if(!/^\/_astra007\/(arm|transition|release|state|receipt|cleanup)$/.test(route))fail('CONTROL_ROUTE')
@@ -97,12 +121,71 @@ export function createFaultController(packet,fetchImpl=fetch){
   return r.controlId
  }
  return Object.freeze({
-  contractVersion:'ASTRA-008-v1',evidenceClass:'real-isolated-connected-api',
-  approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',
-  // Readiness is separate; never claim browser/runtime admission from object shape.
-  runtimeAttested:false,freshSessionCapable:false,
+  contractVersion:packet.contractVersion,evidenceClass:'real-isolated-connected-api',
+  approval:packet.approval,
+  // Only independently signed, scope-bound evidence can set readiness.
+  get runtimeAttested(){return verifiedRuntime},
+  get freshSessionCapable(){return verifiedFresh},
+  authorizeObservedBrowserNonce(originalPayload,bindingPath){
+   if(packet.contractVersion!=='ASTRA-009-v1'||packet.operationKind!=='postcommit-loss'||
+      nonceBound||clinical!==null)fail('NONCE_BINDING_NOT_PERMITTED')
+   if(!originalPayload||Object.getPrototypeOf(originalPayload)!==Object.prototype)
+      fail('ORIGINAL_BROWSER_PAYLOAD_REQUIRED')
+   const original=originalPayload.p_request_id
+   if(!UUID.test(original)||originalPayload.p_branch!==id.branchId||
+      originalPayload.p_pet!==id.petId||
+      originalPayload.p_appointment!==id.appointmentId||
+      originalPayload.p_expected_revision!==id.beforeRevision)
+      fail('ORIGINAL_BROWSER_SCOPE_MISMATCH')
+   // Browser's original nonce and payload remain untouched; operator signer
+   // must externally approve them while the authentic POST is still paused.
+   const proof=readSignedEvidence(bindingPath,packet.verificationKeyPath)
+   exact(proof,['kind','runId','sourceSha','approvalId','actorId','sessionId',
+    'branchId','petId','appointmentId','beforeRevision','requestId',
+    'payloadSha256','approvedAt','expiresAt'])
+   checkSignedScope(proof)
+   const digest=createHash('sha256').update(JSON.stringify(originalPayload)).digest('hex')
+   if(proof.kind!=='original-browser-nonce-binding'||proof.approvalId!==packet.approvalId||
+      proof.beforeRevision!==id.beforeRevision||proof.requestId!==original||
+      proof.payloadSha256!==digest||proof.approvedAt<=packet.approvedAt||
+      proof.approvedAt>Date.now()||proof.expiresAt>packet.expiresAt||
+      proof.expiresAt<=Date.now())fail('INDEPENDENT_NONCE_AUTHORIZATION_REQUIRED')
+   id=Object.freeze({...packet.identity,requestId:original})
+   nonceBound=true
+   return Object.freeze({runId:packet.runId,approvalId:packet.approvalId,
+                          requestId:original,payloadSha256:digest})
+  },
+  verifyIndependentReadiness(){
+   if(packet.contractVersion!=='ASTRA-009-v1'||!nonceBound)
+      fail('NO_NONCE_BOUND_RUNTIME')
+   const runtime=readSignedEvidence(packet.runtimeReceiptPath,packet.verificationKeyPath)
+   exact(runtime,['kind','runId','sourceSha','approvalId','actorId','sessionId',
+     'branchId','petId','appointmentId','requestId','pgMajor','migrationCount',
+     'authLive','postgrestLive','storageLive','tlsAliasTrusted','denyAllEgress',
+     'operatorApproved','sourceTreeVerified'])
+   checkSignedScope(runtime)
+   if(runtime.kind!=='isolated-runtime-attestation'||runtime.approvalId!==packet.approvalId||
+      runtime.requestId!==id.requestId||runtime.pgMajor!==17||
+      runtime.migrationCount!==23||!['authLive','postgrestLive','storageLive',
+      'tlsAliasTrusted','denyAllEgress','operatorApproved','sourceTreeVerified']
+        .every(k=>runtime[k]===true))fail('INDEPENDENT_RUNTIME_ATTESTATION_REQUIRED')
+   const fresh=readSignedEvidence(packet.freshSessionReceiptPath,packet.verificationKeyPath)
+   exact(fresh,['kind','runId','sourceSha','approvalId','actorId','sessionId',
+     'branchId','petId','appointmentId','requestId','freshProfileCreated',
+     'freshSignedIn','newAuthSession','independentReadback','noBlindRetry'])
+   checkSignedScope(fresh)
+   if(fresh.kind!=='fresh-session-readiness'||fresh.approvalId!==packet.approvalId||
+     fresh.requestId!==id.requestId||!['freshProfileCreated','freshSignedIn',
+     'newAuthSession','independentReadback','noBlindRetry'].every(k=>fresh[k]===true))
+      fail('INDEPENDENT_FRESH_SESSION_ATTESTATION_REQUIRED')
+   verifiedRuntime=true;verifiedFresh=true
+   return Object.freeze({runtimeAttested:true,freshSessionCapable:true})
+  },
   async armCommittedResponseLoss(identity,nonce){
    assertIdentity(identity,nonce)
+   if(packet.contractVersion!=='ASTRA-009-v1'||!nonceBound)
+      fail('INDEPENDENT_NONCE_AUTHORIZATION_REQUIRED')
+   if(!verifiedRuntime||!verifiedFresh)fail('INDEPENDENT_READINESS_REQUIRED')
    if(clinical!==null)fail('CLINICAL_CONTROL_REPLAY')
    clinical=await arm('postcommit-loss')
    return {controlId:clinical,nonce:id.requestId}
@@ -128,6 +211,7 @@ export function createFaultController(packet,fetchImpl=fetch){
   async armHeldResponse(identity){
    assertIdentity(identity)
    if(held)fail('HELD_CONTROL_REPLAY')
+   if(!verifiedRuntime||!verifiedFresh)fail('INDEPENDENT_READINESS_REQUIRED')
    held=await arm('held-read')
    return {controlId:held}
   },
