@@ -147,3 +147,66 @@ test('clinical receipt rejects malformed bigint and preserves UUID identity requ
   assert.throws(()=>verifyClinicalReceipt({...receipt,[key]:'17'},expected),key);
  }
 });
+
+test('offline clinical callback retains verified original nonce for teardown even when arm fails',async()=>{
+ const actor=known,nonce='123e4567-e89b-42d3-a456-426614174001';
+ const runId='synthetic-run-42';
+ const identity={actorId:actor,sessionId:actor,branchId:actor,petId:actor,
+  appointmentId:actor,beforeRevision:1,requestId:null,runId,draft:'Synthetic chart'};
+ const original={p_branch:actor,p_pet:actor,p_appointment:actor,
+  p_expected_revision:1,p_request_id:nonce};
+ const steps=[],methods=['verifyCommittedLoss','verifySingleClinicalWrite','armHeldResponse',
+  'beginHeldBrowserRead','awaitRealServerHold','transitionRealSession',
+  'releaseHeldResponse','verifyServerDenial','verifyCleanedControls'];
+ const adapter={approval:'ASTRA-009-SCOPE-PREAPPROVED',
+  evidenceClass:'real-isolated-connected-api',
+  runtimeAttested:true,freshSessionCapable:true,
+  async armCommittedResponseLoss(){steps.push('arm');throw Error('synthetic arm failure')}};
+ for(const name of methods)adapter[name]=async()=>{throw Error('not reached')};
+ const ui={b:{async interceptOnce(path,observe,click){
+  assert.equal(path,'save_staff_clinical_encounter_draft');
+  await click();await observe(original);
+ }},async fillExpr(){steps.push('fill')},async click(){steps.push('save click')}};
+ let bound=null;
+ await assert.rejects(clinicalUncertainBrowser({
+  u:ui,adapter,identity,signIn:async()=>{},clinical:async()=>{},
+  verifyBrowserActor:async()=>{},mark:()=>{},
+  freshSessionReadback:async()=>{throw Error('not reached')},
+  authorizeNonce:async(_adapter,payload)=>{
+   assert.equal(payload,original);steps.push('signed binding');
+   return {runId,approvalId:'123e4567-e89b-42d3-a456-426614174002',
+    requestId:nonce,payloadSha256:'a'.repeat(64)}
+  },
+  onAuthorizedCleanup:scope=>{bound=scope;steps.push('cleanup custody')}
+ }),/synthetic arm failure/);
+ assert.equal(identity.requestId,null);
+ assert.equal(bound.requestId,nonce);
+ assert.equal(bound.runId,runId);
+ assert.deepEqual(steps,['fill','save click','signed binding','cleanup custody','arm']);
+});
+test('offline clinical wrong signed nonce refuses arm and cleanup custody',async()=>{
+ const actor=known,nonce='123e4567-e89b-42d3-a456-426614174001';
+ const identity={actorId:actor,sessionId:actor,branchId:actor,petId:actor,
+  appointmentId:actor,beforeRevision:1,requestId:null,runId:'synthetic-run-42',
+  draft:'Synthetic chart'};
+ const original={p_branch:actor,p_pet:actor,p_appointment:actor,
+  p_expected_revision:1,p_request_id:nonce};
+ let didArm=false,didCleanup=false;
+ const methods=['armCommittedResponseLoss','verifyCommittedLoss','verifySingleClinicalWrite',
+  'armHeldResponse','beginHeldBrowserRead','awaitRealServerHold','transitionRealSession',
+  'releaseHeldResponse','verifyServerDenial','verifyCleanedControls'];
+ const adapter={approval:'ASTRA-009-SCOPE-PREAPPROVED',evidenceClass:'real-isolated-connected-api',
+  runtimeAttested:true,freshSessionCapable:true};
+ for(const name of methods)adapter[name]=async()=>{didArm=true;throw Error('unreachable')};
+ await assert.rejects(clinicalUncertainBrowser({
+  u:{b:{async interceptOnce(_name,observe,click){await click();await observe(original)}},
+   async click(){},async fillExpr(){}},
+  adapter,identity,signIn:async()=>{},clinical:async()=>{},mark:()=>{},
+  verifyBrowserActor:async()=>{},freshSessionReadback:async()=>{},
+  authorizeNonce:async()=>({runId:identity.runId,requestId:actor,
+   approvalId:'123e4567-e89b-42d3-a456-426614174002',payloadSha256:'a'.repeat(64)}),
+  onAuthorizedCleanup:()=>{didCleanup=true}
+ }),e=>e.blocked===true);
+ assert.equal(didArm,false);assert.equal(didCleanup,false);
+ assert.equal(identity.requestId,null);
+});
