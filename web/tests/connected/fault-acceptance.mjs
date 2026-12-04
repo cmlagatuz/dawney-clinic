@@ -54,9 +54,8 @@ export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBran
  return true
 }
 /**
- * Actual Chromium UI journey. Binding deliberately not constructed here:
- * ASTRA must disclose exact client/server handoff without loosening guards.
- * A disconnected local SQLite test cannot call this an acceptance PASS.
+ * Actual Chromium UI journey. ASTRA008 signed operator binding is loaded only
+ * after independent runtime approval; an offline controller is NOT admission.
  */
 export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor}){
  const fault=acceptedConnectedFaultAdapter(adapter)
@@ -66,7 +65,6 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
  await verifyBrowserActor(u,identity)
  await clinical(u,'veterinarian')
  const scoped={...identity};let control=null
- {
   mark('clinical-uncertain-submit')
   await u.fillExpr('document.querySelector(".clinical-encounter-editor textarea")',identity.draft)
   await u.b.interceptOnce('save_staff_clinical_encounter_draft',
@@ -101,8 +99,6 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
   assert.equal(fresh?.newSaveRequests,0)
   mark('clinical-uncertain-fresh-session')
   return receipt
-
- }
 }
 export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark,verifyBrowserActor}){
  const fault=acceptedConnectedFaultAdapter(adapter)
@@ -116,7 +112,6 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
  await clinical(u,'veterinarian')
  await u.has(identity.oldScopeMarker,'.clinical-chart')
  const held=await fault.armHeldResponse(identity)
- {
   // Actual reload triggers the existing React reader; CDP observes and resumes
   // ONLY the original request, then the real isolated gateway holds its bytes.
   identity.nativeRead=()=>u.b.interceptOnce('read_staff_patient_chart',async payload=>{
@@ -146,7 +141,6 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   assert.equal(await noOld(),true);assert.equal(await noWrite(),true)
   mark('late-response-denied')
   return receipt
- }
 }
 
 /** Preserve both mandatory terminal rows, including after an earlier blocking
