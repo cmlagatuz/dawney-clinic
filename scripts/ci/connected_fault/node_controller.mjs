@@ -1,7 +1,7 @@
 // ASTRA-008 private Node-only operator control interface.
 // Never import this into browser bundles. No credentials are delivered to DOM.
 import {readFileSync, statSync, lstatSync} from 'node:fs'
-import {createHmac, timingSafeEqual} from 'node:crypto'
+import {createPublicKey, verify} from 'node:crypto'
 import {resolve,dirname} from 'node:path'
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -22,19 +22,22 @@ const privateRead=(path)=>{
    fail('PRIVATE_FILE_REQUIRED')
  return readFileSync(path)
 }
-const same=(a,b)=>{
- const aa=Buffer.from(a,'hex'),bb=Buffer.from(b,'hex')
- return aa.length===32&&bb.length===32&&timingSafeEqual(aa,bb)
+const verifySigned=(envelope,verifyKeyPath)=>{
+ exact(envelope,['body','ed25519Signature'])
+ if(typeof envelope.body!=='string'||typeof envelope.ed25519Signature!=='string'||
+    !/^[A-Za-z0-9+/]{86}==$/.test(envelope.ed25519Signature))
+   fail('INVALID_SIGNATURE_ENVELOPE')
+ const key=createPublicKey(privateRead(verifyKeyPath))
+ if(key.asymmetricKeyType!=='ed25519')fail('VERIFICATION_KEY_TYPE')
+ const signature=Buffer.from(envelope.ed25519Signature,'base64')
+ if(signature.length!==64||
+    !verify(null,Buffer.from(envelope.body,'utf8'),key,signature))
+    fail('EVIDENCE_SIGNATURE')
+ return JSON.parse(envelope.body)
 }
-export function readApprovedOperatorPacket(packetPath,signatureKeyPath){
- const key=privateRead(signatureKeyPath)
- if(key.length<32)fail('OPERATOR_SIGNING_KEY')
+export function readApprovedOperatorPacket(packetPath,verificationKeyPath){
  const envelope=JSON.parse(privateRead(packetPath).toString('utf8'))
- exact(envelope,['body','hmacSha256'])
- if(typeof envelope.body!=='string'||typeof envelope.hmacSha256!=='string')fail('PACKET_ENVELOPE')
- const expected=createHmac('sha256',key).update(envelope.body).digest('hex')
- if(!same(expected,envelope.hmacSha256))fail('PACKET_SIGNATURE')
- const p=JSON.parse(envelope.body)
+ const p=verifySigned(envelope,verificationKeyPath)
  exact(p,['contractVersion','approval','evidenceClass','runId','sourceSha','controllerUrl',
           'expiresAt','operatorId','syntheticOnly','identity','controlKeyPath','cleanupReceiptPath','denialReceiptPath'])
  if(p.contractVersion!=='ASTRA-008-v1'||
@@ -55,16 +58,11 @@ export function readApprovedOperatorPacket(packetPath,signatureKeyPath){
  // Cleanup/denial receipts do not exist at startup. They are independently
  // signed after the corresponding real operator verification completes.
  return Object.freeze({...p,identity:Object.freeze({...p.identity}),controlKey:secret,
-                       signingKeyPath:signatureKeyPath})
+                       verificationKeyPath})
 }
-function readSignedEvidence(path,keyPath){
- const key=privateRead(keyPath)
- const envelope=JSON.parse(privateRead(path).toString('utf8'))
- exact(envelope,['body','hmacSha256'])
- if(typeof envelope.body!=='string'||typeof envelope.hmacSha256!=='string')fail('EVIDENCE_ENVELOPE')
- if(!same(createHmac('sha256',key).update(envelope.body).digest('hex'),envelope.hmacSha256))
-   fail('EVIDENCE_SIGNATURE')
- return JSON.parse(envelope.body)
+function readSignedEvidence(path,verificationKeyPath){
+ return verifySigned(JSON.parse(privateRead(path).toString('utf8')),
+                     verificationKeyPath)
 }
 export function createFaultController(packet,fetchImpl=fetch){
  if(!packet||packet.contractVersion!=='ASTRA-008-v1'||packet.syntheticOnly!==true)fail('PACKET_REQUIRED')
@@ -163,7 +161,7 @@ export function createFaultController(packet,fetchImpl=fetch){
    if(control?.controlId!==held)fail('HELD_CONTROL_SCOPE')
    const observed=await request('/_astra007/state',{controlId:held})
    if(observed.state!=='consumed'||observed.runId!==packet.runId)fail('DENIAL_CONTROL_STATE')
-   const proof=readSignedEvidence(packet.denialReceiptPath,packet.signingKeyPath)
+   const proof=readSignedEvidence(packet.denialReceiptPath,packet.verificationKeyPath)
    exact(proof,['kind','runId','sourceSha','actorId','sessionId','branchId',
                 'appointmentId','requestId','controlId','serverHeld','wasReleased',
                 'authorizationDenied','oldScopeRowsAfter','oldScopeActionsAfter',
@@ -185,7 +183,7 @@ export function createFaultController(packet,fetchImpl=fetch){
    if(r.requiresIndependentCleanup!==true||r.clinicalRowsDeleted!==false||
       r.authUsersDeleted!==false||r.storageObjectsDeleted!==false)
      fail('CLEANUP_RESPONSE_MALFORMED')
-   const proof=readSignedEvidence(packet.cleanupReceiptPath,packet.signingKeyPath)
+   const proof=readSignedEvidence(packet.cleanupReceiptPath,packet.verificationKeyPath)
    exact(proof,['kind','runId','sourceSha','actorId','sessionId','branchId',
                 'appointmentId','requestId','dbResidual','authResidual',
                 'storageResidual','mailpitResidual','profilesResidual','gatewayStopped',
