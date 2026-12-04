@@ -78,7 +78,8 @@ test('canonical positive signed bigint audit receipt ID',()=>{
  for(const value of ['1','10','9007199254740993','9223372036854775807'])
   assert.equal(isAuditReceiptId(value),true,value)
  for(const value of ['0','-1','+1','01','1.0','1e2',' 1','1 ',
-  '9223372036854775808',ID.actorId,1,0,-1,null,true,{},[]])
+  '9223372036854775808','1\n','1\r','1\u2028','1\u2029',
+  ID.actorId,1,0,-1,null,true,{},[]])
   assert.equal(isAuditReceiptId(value),false,String(value))
 })
 test('two stage operator approval refuses unsigned original nonce',()=>{
