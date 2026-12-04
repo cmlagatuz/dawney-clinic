@@ -480,7 +480,10 @@ class FaultBridge:
         row=self.pg.journal(i)
         guard(row.get("writeCount")==1 and row.get("auditCount")==1
               and row.get("revision")==i["beforeRevision"]+1
-              and uid(row.get("draftId")),409,"RECEIPT_UNVERIFIED")
+              and uid(row.get("draftId")) and uid(row.get("receiptId"))
+              and event.get("receiptId")==row.get("receiptId")
+              and event.get("revision")==row.get("revision"),
+              409,"RECEIPT_UNVERIFIED")
         return {"runId":self.run_id,"requestId":i["requestId"],
              "actorId":i["actorId"],"branchId":i["branchId"],
              "appointmentId":i["appointmentId"],"petId":i["petId"],
