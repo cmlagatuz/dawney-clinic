@@ -1,3 +1,4 @@
+import {bindClinicalCleanupRequest} from './fault-controller.mjs'
 import {requireCanonicalAuditReceiptId} from './receipt-id.mjs'
 // CLOUD-004 bounded browser acceptance pending ASTRA-006 exact connected handoff.
 // No HTTP injection, local fake API, session mutation, or simulated response.
@@ -59,8 +60,9 @@ export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBran
  * Actual Chromium UI journey. ASTRA008 signed operator binding is loaded only
  * after independent runtime approval; an offline controller is NOT admission.
  */
-export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor,authorizeNonce}){
- if(typeof authorizeNonce!=='function')throw blocked('independent signed-nonce binding absent')
+export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor,authorizeNonce,onAuthorizedCleanup}){
+ if(typeof authorizeNonce!=='function'||typeof onAuthorizedCleanup!=='function')
+  throw blocked('independent signed-nonce binding or cleanup custody absent')
  let fault=null
  if(!identity||typeof freshSessionReadback!=='function'||typeof verifyBrowserActor!=='function'||
     typeof u?.b?.interceptOnce!=='function')throw blocked('no authenticated Chromium fault transport')
@@ -83,7 +85,11 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
     // run, SHA, actor/session/pet/branch/visit, nonce, TLS and fresh session.
     const signed=await authorizeNonce(adapter,payload)
     if(signed?.requestId!==nonce)throw blocked('signed nonce not identical to original browser request')
-    scoped.requestId=nonce
+    const authorizedCleanup=bindClinicalCleanupRequest(identity,signed,nonce)
+    scoped.requestId=authorizedCleanup.requestId
+    // Preserve exact independently authorized nonce for Node-only teardown,
+    // even if a later browser/receipt assertion blocks the scenario.
+    onAuthorizedCleanup(authorizedCleanup)
     fault=acceptedConnectedFaultAdapter(adapter)
     control=await fault.armCommittedResponseLoss(scoped,nonce)
    },
