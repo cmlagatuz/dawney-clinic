@@ -930,6 +930,7 @@ try{
     }
    })
   }))
+  await adapter.verifyCleanedControls(identity)
  })
  await run('controlled-late-response',async()=>{
   const trusted=await loadFaultOperatorPacket(p,'late')
@@ -947,6 +948,7 @@ try{
   await faultBrowser(async u=>controlledLateBrowser({
    u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor
   }))
+  await adapter.verifyCleanedControls(identity)
  })
 
 } catch {failed=true;console.error('FAIL: connected runner build/runtime error; no raw data logged')}
