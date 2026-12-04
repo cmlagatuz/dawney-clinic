@@ -908,9 +908,9 @@ try{
  // A missing independent operator packet, TLS/egress proof, signed cleanup or
  // reviewed ASTRA-008 contract must BLOCK, never degrade to a mock PASS.
  await run('clinical-uncertain',async()=>{
-  const trusted=await loadFaultOperatorPacket(p)
+  const trusted=await loadFaultOperatorPacket(p,'clinical')
   const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
-  const identity={...trusted.clinical,runId:p.runId,draft:draft+' uncertain'}
+  const identity={...trusted.identity,runId:p.runId,draft:draft+' uncertain'}
   await faultBrowser(async u=>clinicalUncertainBrowser({
    u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor,
    freshSessionReadback:async ({identity:original})=>browser(async fresh=>{
@@ -932,9 +932,9 @@ try{
   }))
  })
  await run('controlled-late-response',async()=>{
-  const trusted=await loadFaultOperatorPacket(p)
+  const trusted=await loadFaultOperatorPacket(p,'late')
   const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
-  const identity={...trusted.late,runId:p.runId,oldActor:trusted.late.actorId,
+  const identity={...trusted.identity,runId:p.runId,oldActor:trusted.identity.actorId,
    newActor:'administrator',oldScopeMarker:draft+' uncertain',
    uiTransition:'account-switch',
    nativeSwitchAccount:async(u,login)=>{
