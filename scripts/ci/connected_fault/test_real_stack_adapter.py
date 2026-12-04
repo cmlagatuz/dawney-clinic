@@ -34,6 +34,14 @@ class FakePg:
         return self.live and actor==A and session==S
     def appointment_exists(self,identity):return identity["appointmentId"]==V
     def journal(self,identity):return dict(self.row)
+    def nonce_usage(self,actor,nonce):
+        if actor!=A or nonce not in (N,A):return {"requestCount":0,"auditCount":0}
+        return {"requestCount":self.row["writeCount"],
+                "auditCount":self.row["auditCount"]}
+    @staticmethod
+    def nonce_unused(row):
+        return (type(row.get("requestCount")) is int and type(row.get("auditCount")) is int
+                and row["requestCount"]==0 and row["auditCount"]==0)
     def revoke(self,actor,session):
         self.live=False
         self.transitions.append("revoke")
@@ -130,6 +138,21 @@ class RealAdapterContract(unittest.TestCase):
                  "postcommit-loss",dict(IDENT),3)
         self.assertEqual(self.bridge.controls,{})
         self.assertEqual(self.http.calls,[])
+
+    def test_other_branch_prior_same_actor_nonce_denied(self):
+        old=dict(IDENT)
+        self.pg.row={"writeCount":1,"auditCount":1,"revision":1,
+                     "draftId":P,"receiptId":V}
+        self.err("REQUEST_ALREADY_COMMITTED",self.bridge.arm,
+                 "postcommit-loss",old,3)
+
+    def test_duplicate_nonce_reserved_after_restart_same_custody(self):
+        c=self.arm()
+        recreated=FaultBridge("astra007-test",self.pg,self.http,
+            "sb_publishable_synthetic-only",self.root,"a"*40)
+        self.err("REQUEST_ALREADY_RESERVED",recreated.arm,
+                 "postcommit-loss",dict(IDENT),3)
+        self.assertEqual(len(list(self.root.glob("reserved-*"))),1)
 
     def test_preexisting_commit_between_arm_and_dispatch_denied(self):
         c=self.arm()
