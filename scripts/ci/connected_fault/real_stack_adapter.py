@@ -244,6 +244,9 @@ class FaultBridge:
         self.root=private_file(custody_dir,exist=False)
         guard(self.root.is_dir(),400,"CUSTODY_DIR")
         self.controls={}
+        # Reservation lives for the entire run, including consumed and expired
+        # controls. Never let one actor/nonce claim two fault occurrences.
+        self.reserved=set()
         self.lock=threading.RLock()
     def arm(self,kind,identity,ttl):
         guard(kind in ("postcommit-loss","held-read"),400,"CONTROL_KIND")
@@ -255,14 +258,34 @@ class FaultBridge:
         guard(self.pg.session_live(identity["actorId"],identity["sessionId"]),
               403,"REAL_SESSION_NOT_LIVE")
         with self.lock:
-            guard(not any(c["state"] in ("armed","held") and c["expires"]>time.monotonic()
+            guard(not any(c["state"] in ("armed","held","dispatching")
+                          and c["expires"]>time.monotonic()
                           and c["identity"]["sessionId"]==identity["sessionId"]
                           for c in self.controls.values()),409,"OVERLAPPING_CONTROL")
+            key=(identity["actorId"],identity["requestId"])
+            guard(key not in self.reserved,409,"REQUEST_ALREADY_RESERVED")
+            # Pre-arm independent authoritative journal query: no old cached
+            # success may be disguised as a newly committed fault occurrence.
+            if kind=="postcommit-loss":
+                row=self.pg.journal(identity)
+                guard(self.journal_absent(row),409,"REQUEST_ALREADY_COMMITTED")
             control=secrets.token_hex(16)
+            self.reserved.add(key)
             self.controls[control]={"kind":kind,"identity":identity.copy(),
                 "expires":time.monotonic()+ttl,"state":"armed",
-                "gate":threading.Event(),"transition":None}
-            return {"controlId":control,"lifetimeSeconds":ttl,"runId":self.run_id}
+                "gate":threading.Event(),"transition":None,
+                "baselineAbsent":kind=="postcommit-loss","faultRecorded":False}
+            return {"controlId":control,"requestId":identity["requestId"],
+                    "lifetimeSeconds":ttl,"runId":self.run_id}
+    @staticmethod
+    def journal_absent(row):
+        # Authoritative negative requires both zero counts and all nullable
+        # journal identity columns absent. Malformed/unknown is NOT zero.
+        return (type(row) is dict and type(row.get("writeCount")) is int
+                and type(row.get("auditCount")) is int
+                and row["writeCount"]==0 and row["auditCount"]==0
+                and row.get("revision") is None and row.get("draftId") is None
+                and row.get("receiptId") is None)
     def get(self,control,kind,states):
         guard(type(control) is str and TOKEN.fullmatch(control),400,"CONTROL_ID")
         with self.lock:
@@ -293,10 +316,25 @@ class FaultBridge:
         i=c["identity"]
         guard(type(data.get("p_expected_revision")) is int and
               data["p_expected_revision"]==i.get("beforeRevision"),409,"REVISION_SCOPE")
+        # The controller's one-shot dispatch guard and the authoritative
+        # pre-dispatch read are one critical section. Mark uncertain before
+        # outbound RPC: a timeout might have committed, so NEVER retry.
         with self.lock:
-            guard(c["state"]=="armed",409,"CONTROL_USED")
-            c["state"]="consumed"
-        status,body=self.http.request(POSTCOMMIT,raw,auth,self.key)
+            guard(c["state"]=="armed" and time.monotonic()<c["expires"],
+                  409,"CONTROL_USED_OR_EXPIRED")
+            guard(c["baselineAbsent"],409,"BASELINE_NOT_CAPTURED")
+            baseline=self.pg.journal(i)
+            guard(self.journal_absent(baseline),409,"REQUEST_ALREADY_COMMITTED")
+            c["state"]="dispatching"
+        try:
+            status,body=self.http.request(POSTCOMMIT,raw,auth,self.key)
+        except BaseException:
+            with self.lock:c["state"]="unknown"
+            raise
+        with self.lock:
+            c["state"]="unknown"
+        # Unknown HTTP result never produces an ACK-loss attestation; a
+        # separately authorized receipt process may reconcile by nonce.
         # Only drop an authentic successful PostgREST RPC response.
         guard(status==200,502,"CLINICAL_RPC_DID_NOT_COMMIT")
         response=strict_json(body)
@@ -307,10 +345,24 @@ class FaultBridge:
         independent=self.pg.journal(i)
         guard(independent.get("writeCount")==1 and independent.get("auditCount")==1
               and independent.get("revision")==response["revision"]
-              and independent.get("draftId")==response.get("id"),
+              and independent.get("draftId")==response.get("id")
+              and uid(independent.get("receiptId")),
               503,"PG_RECEIPT_NOT_PROVEN")
-        self.record(control,"commit-ack-lost",{"revision":response["revision"],
-                         "receiptId":independent.get("receiptId"),"requestId":i["requestId"]})
+        # Pre-arm and pre-dispatch absence + run-exclusive actor/nonce
+        # reservation + one upstream RPC + fresh journal commit form one
+        # attributable fault occurrence in the isolated synthetic fixture.
+        # A competing out-of-band writer is excluded by the operator packet's
+        # network/process custody; not asserted from source alone.
+        with self.lock:
+            guard(c["state"]=="unknown" and not c["faultRecorded"],
+                  409,"FAULT_ALREADY_RECORDED")
+            self.record(control,"commit-ack-lost",
+                        {"revision":response["revision"],
+                         "receiptId":independent["receiptId"],"requestId":i["requestId"],
+                         "baselineWriteCount":0,"baselineAuditCount":0,
+                         "writeCount":1,"auditCount":1,"newCommitVerified":True})
+            c["faultRecorded"]=True
+            c["state"]="consumed"
         return None  # Caller MUST destroy HTTP socket without response headers.
     def begin_read(self,control,raw,auth):
         c=self.get(control,"held-read",("armed",))
@@ -385,8 +437,13 @@ class FaultBridge:
         event=strict_json(saved.read_bytes())
         guard(event.get("event")=="commit-ack-lost" and
               event.get("runId")==self.run_id and
+              event.get("controlId")==control and
               event.get("sourceSha")==self.source_sha and
-              event.get("requestId")==i["requestId"],
+              event.get("requestId")==i["requestId"] and
+              event.get("baselineWriteCount")==0 and
+              event.get("baselineAuditCount")==0 and
+              event.get("writeCount")==1 and event.get("auditCount")==1 and
+              event.get("newCommitVerified") is True and c["faultRecorded"],
               409,"POSTCOMMIT_CUSTODY_MISMATCH")
         row=self.pg.journal(i)
         guard(row.get("writeCount")==1 and row.get("auditCount")==1
@@ -410,7 +467,9 @@ class FaultBridge:
             with os.fdopen(fd,"w") as f:
                 json.dump(payload,f,sort_keys=True)
                 f.flush();os.fsync(f.fileno())
-            os.replace(tmp,path)
+            # Atomic create-if-absent: os.replace would silently overwrite a
+            # preexisting receipt. Hardlink fails if the event already exists.
+            os.link(tmp,path,follow_symlinks=False)
             directory=os.open(self.root,os.O_RDONLY)
             try:os.fsync(directory)
             finally:os.close(directory)
