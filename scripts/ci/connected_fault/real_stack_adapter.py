@@ -249,8 +249,9 @@ class FaultBridge:
         guard(kind in ("postcommit-loss","held-read"),400,"CONTROL_KIND")
         guard(type(ttl) is int and 1<=ttl<=MAX_TTL,400,"CONTROL_TTL")
         required=("actorId","sessionId","branchId","petId","appointmentId","requestId")
-        guard(type(identity) is dict and all(uid(identity.get(k)) for k in required),
-              400,"CONTROL_IDENTITY")
+        guard(type(identity) is dict and all(uid(identity.get(k)) for k in required)
+              and type(identity.get("beforeRevision")) is int
+              and 0<=identity["beforeRevision"]<2147483647,400,"CONTROL_IDENTITY")
         guard(self.pg.session_live(identity["actorId"],identity["sessionId"]),
               403,"REAL_SESSION_NOT_LIVE")
         with self.lock:
@@ -370,6 +371,15 @@ class FaultBridge:
             guard(c is not None and c["kind"]=="postcommit-loss"
                   and c["state"]=="consumed",409,"RECEIPT_CONTROL_NOT_CONSUMED")
         i=c["identity"]
+        saved=self.root/("astra007-"+control+"-commit-ack-lost.json")
+        guard(saved.is_file() and saved.stat().st_mode&0o077==0,
+              409,"POSTCOMMIT_CUSTODY_MISSING")
+        event=strict_json(saved.read_bytes())
+        guard(event.get("event")=="commit-ack-lost" and
+              event.get("runId")==self.run_id and
+              event.get("sourceSha")==self.source_sha and
+              event.get("requestId")==i["requestId"],
+              409,"POSTCOMMIT_CUSTODY_MISMATCH")
         row=self.pg.journal(i)
         guard(row.get("writeCount")==1 and row.get("auditCount")==1
               and row.get("revision")==i["beforeRevision"]+1
