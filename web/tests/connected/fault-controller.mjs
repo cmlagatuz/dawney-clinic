@@ -19,11 +19,12 @@ export function validateOriginalBrowserRpc(payload,identity,kind){
  return true
 }
 export function assertPacketAgainstRunner(packet,p){
- check(packet&&p&&packet.contractVersion==='ASTRA-008-v1'&&packet.runId===p.runId&&
+ check(packet&&p&&['ASTRA-008-v1','ASTRA-009-v1'].includes(packet.contractVersion)&&packet.runId===p.runId&&
   packet.sourceSha===p.combinedSha&&packet.syntheticOnly===true&&
   packet.identity?.branchId===p.branchId&&packet.identity?.petId===p.checkedInPetId&&
   packet.identity?.appointmentId===p.checkedInVisitId&&
-  ['actorId','sessionId','branchId','petId','appointmentId','requestId'].every(k=>uuid.test(packet.identity[k]))&&
+  ['actorId','sessionId','branchId','petId','appointmentId'].every(k=>uuid.test(packet.identity[k]))&&
+  (packet.contractVersion==='ASTRA-009-v1' ? packet.identity.requestId===null : uuid.test(packet.identity.requestId))&&
   Number.isSafeInteger(packet.identity.beforeRevision)&&packet.identity.beforeRevision>=0)
  return true
 }
@@ -52,4 +53,42 @@ export function createFaultController(trusted){
  // self-asserted accepted adapter. External PM/SOL readiness must be implemented
  // and reviewed on a later combined candidate before any connected run.
  return trusted.module.createFaultController(trusted.packet)
+}
+
+/** Consume independent Ed25519 operator's signed original browser nonce.
+ * Called only for the real paused HTTP request; never sign locally or
+ * write/modulate crypto.randomUUID, request body, JWT or browser storage.
+ * The separately signed packet starts with requestId:null; the signer must
+ * later approve the observed raw POST digest and exact actor/session scope.
+ */
+export async function authorizeObservedBrowserNonce(controller,payload,{
+ bindingPath=process.env.DAWNEY_FAULT_NONCE_BINDING,
+ timeoutMs=12000
+}={}){
+ check(controller?.contractVersion==='ASTRA-009-v1' &&
+   typeof controller.authorizeObservedBrowserNonce==='function'&&
+   typeof controller.verifyIndependentReadiness==='function');
+ check(typeof bindingPath==='string'&&bindingPath.startsWith('/') &&
+  Number.isInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=12000);
+ const nonce=payload?.p_request_id;
+ check(uuid.test(nonce));
+ const end=Date.now()+timeoutMs;
+ // Wait only for external *file creation*, not for a rejected signature or
+ // failed attestation. ASTRA owns verifying Ed25519 and the exact payload hash.
+ let present=false;
+ while(Date.now()<end){
+  try{const {statSync}=await import('node:fs');present=statSync(bindingPath,{throwIfNoEntry:false})?.isFile()===true}catch{throw blocked()}
+  if(present)break;
+  await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ check(present);
+ let receipt;
+ try{
+  receipt=controller.authorizeObservedBrowserNonce(payload,bindingPath);
+  const ready=controller.verifyIndependentReadiness();
+  check(ready?.runtimeAttested===true&&ready?.freshSessionCapable===true &&
+   controller.runtimeAttested===true&&controller.freshSessionCapable===true&&
+   receipt?.requestId===nonce);
+ }catch{throw blocked()}
+ return receipt;
 }
