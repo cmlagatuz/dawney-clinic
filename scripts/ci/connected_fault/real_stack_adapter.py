@@ -1,0 +1,442 @@
+"""ASTRA-007 real-API fault boundary for an OWNER-APPROVED isolated stack only.
+
+Never invokes the connected browser runner. No SQL migrations or hosted targets.
+Unlike ASTRA-006's SQLite fixture, mutations are exclusively the existing
+PostgREST RPC and independent PostgreSQL 17 Auth/clinical journal.
+"""
+import argparse
+import hashlib
+import hmac
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import threading
+import time
+from urllib.parse import urlsplit
+
+UUID=re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z",re.I)
+RUN=re.compile(r"[a-z0-9-]{8,32}\Z")
+SHA=re.compile(r"[0-9a-f]{40}\Z")
+TOKEN=re.compile(r"[a-f0-9]{32}\Z")
+POSTCOMMIT="/rest/v1/rpc/save_staff_clinical_encounter_draft"
+READ="/rest/v1/rpc/read_staff_patient_chart"
+RECONCILE="/rest/v1/rpc/reconcile_staff_clinical_draft"
+MAX_TTL=15
+MAX_BODY=8192
+FORBIDDEN=("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_ACCESS_TOKEN",
+           "DATABASE_URL","VITE_SUPABASE_URL","PGHOST","PGPASSWORD","PGSERVICE",
+           "PGDATABASE","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","http_proxy","https_proxy")
+class Blocked(Exception):
+    def __init__(self,code,reason):
+        self.code,self.reason=code,reason
+        super().__init__(reason)
+
+def guard(ok,code,reason):
+    if not ok:raise Blocked(code,reason)
+
+def uid(x):
+    return type(x) is str and bool(UUID.fullmatch(x))
+
+def private_file(path,exist=True):
+    p=Path(path)
+    guard(p.is_absolute() and not p.is_symlink() and p.parent.exists()
+          and not p.parent.is_symlink() and p.parent.stat().st_mode&0o077==0,
+          400,"PRIVATE_DIRECTORY_REQUIRED")
+    guard(not exist or (p.is_file() and not p.is_symlink() and p.stat().st_mode&0o077==0),
+          400,"PRIVATE_FILE_REQUIRED")
+    return p
+
+def strict_json(raw):
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            guard(k not in result,400,"DUPLICATE_KEY")
+            result[k]=v
+        return result
+    try:return json.loads(raw,object_pairs_hook=unique,
+                          parse_constant=lambda v:(_ for _ in ()).throw(ValueError(v)))
+    except (ValueError,UnicodeError,TypeError):raise Blocked(400,"INVALID_JSON") from None
+
+def clean_environment():
+    guard(not any(os.environ.get(x) for x in FORBIDDEN)
+          and not any(x.startswith("SUPABASE_") or x.startswith("VITE_SUPABASE_")
+                      for x in os.environ),400,"AMBIENT_PROVIDER_OR_PROXY")
+    return True
+
+def jwt_claims_untrusted(auth):
+    """For correlation only; authorization is always verified by upstream RPC."""
+    import base64
+    guard(type(auth) is str and auth.startswith("Bearer ") and len(auth)<5000,403,"BEARER_REQUIRED")
+    parts=auth[7:].split(".")
+    guard(len(parts)==3,403,"JWT_FORMAT")
+    try:
+        raw=base64.urlsafe_b64decode(parts[1]+"="*((-len(parts[1]))%4))
+        obj=strict_json(raw)
+    except (ValueError,Blocked):
+        raise Blocked(403,"JWT_FORMAT") from None
+    guard(type(obj) is dict and uid(obj.get("sub")) and uid(obj.get("session_id")),
+          403,"JWT_SCOPE")
+    return obj
+
+class PgAuthority:
+    """Independent psql through fixed loopback and private pgpass; no connection URL."""
+    def __init__(self,pgpass,dbname):
+        self.pgpass=private_file(pgpass)
+        guard(dbname=="dawney_fault_isolated",400,"PG_DATABASE_TARGET")
+        self.dbname=dbname
+    def query(self,sql):
+        env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),
+             "HOME":"/nonexistent","PGPASSFILE":str(self.pgpass),
+             "PGCONNECT_TIMEOUT":"3"}
+        cmd=["psql","-X","-q","-A","-t","-v","ON_ERROR_STOP=1",
+             "-h","127.0.0.1","-p","5432","-U","postgres","-d",self.dbname,"-c",sql]
+        try:
+            result=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=5,check=True)
+            return strict_json(result.stdout.strip())
+        except (subprocess.TimeoutExpired,subprocess.CalledProcessError,OSError,Blocked):
+            raise Blocked(503,"INDEPENDENT_PG_UNAVAILABLE") from None
+    def journal(self,identity):
+        a,b,p,r,n=[identity[x] for x in ("actorId","branchId","petId","appointmentId","requestId")]
+        guard(all(uid(x) for x in (a,b,p,r,n)),400,"JOURNAL_UUID")
+        return self.query(f"""select json_build_object(
+          'writeCount',(select count(*) from clinic_private.clinical_draft_requests
+              where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
+               and appointment_id='{r}' and request_id='{n}'),
+          'auditCount',(select count(*) from clinic_private.clinical_draft_audit
+              where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
+               and appointment_id='{r}' and request_id='{n}'),
+          'revision',(select max(revision) from clinic_private.clinical_draft_audit
+              where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
+               and appointment_id='{r}' and request_id='{n}'),
+          'draftId',(select max(draft_id)::text from clinic_private.clinical_draft_audit
+              where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
+               and appointment_id='{r}' and request_id='{n}'),
+          'receiptId',(select max(event_id)::text from clinic_private.clinical_draft_audit
+              where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
+               and appointment_id='{r}' and request_id='{n}'))""")
+    def session_live(self,actor,session):
+        guard(uid(actor) and uid(session),400,"SESSION_UUID")
+        obj=self.query(f"""select json_build_object('live',exists(
+            select 1 from auth.sessions s join auth.users u on u.id=s.user_id
+            where s.id='{session}' and s.user_id='{actor}'
+              and u.deleted_at is null
+              and (u.banned_until is null or u.banned_until<=clock_timestamp())))""")
+        return obj.get("live") is True
+    def revoke(self,actor,session):
+        guard(uid(actor) and uid(session),400,"SESSION_UUID")
+        # Auth session removal is a real isolated PG transaction, not a JWT edit.
+        obj=self.query(f"""with removed as (
+           delete from auth.sessions where id='{session}' and user_id='{actor}'
+           returning id)
+           select json_build_object('revokedCount',(select count(*) from removed),
+                    'remaining',(select count(*) from auth.sessions
+                        where id='{session}' and user_id='{actor}'))""")
+        guard(obj=={"revokedCount":1,"remaining":0},409,"SESSION_REVOKE_NOT_PROVEN")
+        return obj
+    def branch_revoke(self,actor,branch):
+        guard(uid(actor) and uid(branch),400,"BRANCH_UUID")
+        obj=self.query(f"""with revoked as (
+           update public.staff_branch_memberships set is_active=false
+           where user_id='{actor}' and branch_id='{branch}' and is_active=true
+             and role='veterinarian' returning user_id)
+           select json_build_object('revokedCount',(select count(*) from revoked),
+                   'remaining',(select count(*) from public.staff_branch_memberships
+                      where user_id='{actor}' and branch_id='{branch}' and is_active=true))""")
+        guard(obj=={"revokedCount":1,"remaining":0},409,"BRANCH_REVOKE_NOT_PROVEN")
+        return obj
+
+class LocalPostgrest:
+    def __init__(self,port=54321):
+        guard(type(port) is int and port==54321,400,"UPSTREAM_PORT")
+        self.port=port
+    def request(self,path,body,auth,apikey):
+        guard(path in (POSTCOMMIT,READ,RECONCILE),400,"RPC_ALLOWLIST")
+        conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=5)
+        try:
+            conn.request("POST",path,body=body,headers={
+                "Authorization":auth,"apikey":apikey,"Content-Type":"application/json",
+                "Accept":"application/json"})
+            res=conn.getresponse()
+            return res.status,res.read(MAX_BODY+1)
+        except (OSError,TimeoutError):
+            raise Blocked(503,"ISOLATED_POSTGREST_UNAVAILABLE") from None
+        finally:conn.close()
+
+class FaultBridge:
+    def __init__(self,run_id,pg,http,publishable_key,custody_dir,source_sha):
+        guard(type(run_id) is str and RUN.fullmatch(run_id),400,"RUN_ID")
+        guard(type(source_sha) is str and SHA.fullmatch(source_sha),400,"SOURCE_SHA")
+        guard(type(publishable_key) is str and publishable_key.startswith("sb_publishable_"),
+              400,"LOCAL_PUBLISHABLE_KEY")
+        self.run_id,self.pg,self.http,self.key,self.source_sha=run_id,pg,http,publishable_key,source_sha
+        self.root=private_file(custody_dir,exist=False)
+        guard(self.root.is_dir(),400,"CUSTODY_DIR")
+        self.controls={}
+        self.lock=threading.RLock()
+    def arm(self,kind,identity,ttl):
+        guard(kind in ("postcommit-loss","held-read"),400,"CONTROL_KIND")
+        guard(type(ttl) is int and 1<=ttl<=MAX_TTL,400,"CONTROL_TTL")
+        required=("actorId","sessionId","branchId","petId","appointmentId","requestId")
+        guard(type(identity) is dict and all(uid(identity.get(k)) for k in required),
+              400,"CONTROL_IDENTITY")
+        guard(self.pg.session_live(identity["actorId"],identity["sessionId"]),
+              403,"REAL_SESSION_NOT_LIVE")
+        with self.lock:
+            guard(not any(c["state"] in ("armed","held") and c["expires"]>time.monotonic()
+                          and c["identity"]["sessionId"]==identity["sessionId"]
+                          for c in self.controls.values()),409,"OVERLAPPING_CONTROL")
+            control=secrets.token_hex(16)
+            self.controls[control]={"kind":kind,"identity":identity.copy(),
+                "expires":time.monotonic()+ttl,"state":"armed",
+                "gate":threading.Event(),"transition":None}
+            return {"controlId":control,"lifetimeSeconds":ttl,"runId":self.run_id}
+    def get(self,control,kind,states):
+        guard(type(control) is str and TOKEN.fullmatch(control),400,"CONTROL_ID")
+        with self.lock:
+            c=self.controls.get(control)
+            guard(c is not None and c["kind"]==kind,404,"CONTROL_MISSING")
+            guard(c["state"] in states,409,"CONTROL_USED")
+            guard(time.monotonic()<c["expires"],409,"CONTROL_EXPIRED")
+            return c
+    def bind(self,c,raw,auth):
+        claims=jwt_claims_untrusted(auth)
+        i=c["identity"]
+        guard(claims["sub"]==i["actorId"] and claims["session_id"]==i["sessionId"],
+              403,"TOKEN_ACTOR_MISMATCH")
+        data=strict_json(raw)
+        guard(type(data) is dict,400,"RPC_OBJECT")
+        check={"p_branch":"branchId","p_pet":"petId","p_appointment":"appointmentId"}
+        if c["kind"]=="postcommit-loss":check["p_request_id"]="requestId"
+        guard(all(data.get(k)==i[v] for k,v in check.items()),403,"RPC_SCOPE")
+        return data
+    def write(self,control,raw,auth):
+        c=self.get(control,"postcommit-loss",("armed",))
+        data=self.bind(c,raw,auth)
+        i=c["identity"]
+        guard(type(data.get("p_expected_revision")) is int and
+              data["p_expected_revision"]==i.get("beforeRevision"),409,"REVISION_SCOPE")
+        with self.lock:
+            guard(c["state"]=="armed",409,"CONTROL_USED")
+            c["state"]="consumed"
+        status,body=self.http.request(POSTCOMMIT,raw,auth,self.key)
+        # Only drop an authentic successful PostgREST RPC response.
+        guard(status==200,502,"CLINICAL_RPC_DID_NOT_COMMIT")
+        response=strict_json(body)
+        guard(type(response) is dict and response.get("kind")=="saved"
+              and response.get("revision")==i["beforeRevision"]+1
+              and response.get("appointmentId")==i["appointmentId"],
+              502,"RPC_RESPONSE_MISMATCH")
+        independent=self.pg.journal(i)
+        guard(independent.get("writeCount")==1 and independent.get("auditCount")==1
+              and independent.get("revision")==response["revision"]
+              and independent.get("draftId")==response.get("id"),
+              503,"PG_RECEIPT_NOT_PROVEN")
+        self.record(control,"commit-ack-lost",{"revision":response["revision"],
+                         "receiptId":independent.get("receiptId"),"requestId":i["requestId"]})
+        return None  # Caller MUST destroy HTTP socket without response headers.
+    def begin_read(self,control,raw,auth):
+        c=self.get(control,"held-read",("armed",))
+        self.bind(c,raw,auth)
+        status,body=self.http.request(READ,raw,auth,self.key)
+        guard(status==200 and len(body)<=MAX_BODY,502,"HELD_RPC_FAILED")
+        guard(self.pg.session_live(c["identity"]["actorId"],c["identity"]["sessionId"]),
+              403,"HELD_SESSION_NOT_LIVE")
+        with self.lock:
+            guard(c["state"]=="armed",409,"CONTROL_USED")
+            c["state"]="held"
+            self.record(control,"held",{"requestId":c["identity"]["requestId"]})
+        # Genuine held server response, successful RPC bytes are not released.
+        c["gate"].wait(max(0,c["expires"]-time.monotonic()))
+        with self.lock:
+            c["state"]="consumed"
+            transition=c["transition"]
+        guard(transition is not None,409,"CONTROL_EXPIRED")
+        i=c["identity"]
+        if transition=="revoke":
+            guard(not self.pg.session_live(i["actorId"],i["sessionId"]),
+                  503,"REVOKE_NOT_INDEPENDENTLY_PROVEN")
+        else:
+            guard(self.pg.branch_inactive(i["actorId"],i["branchId"]),
+                  503,"BRANCH_NOT_INDEPENDENTLY_REVOKED")
+        self.record(control,"late-denied",{"status":403,"reason":"STALE_SCOPE"})
+        raise Blocked(403,"STALE_SCOPE")
+    def transition(self,control,action):
+        c=self.get(control,"held-read",("held",))
+        guard(action in ("revoke","branch-revoke"),400,"TRANSITION_KIND")
+        i=c["identity"]
+        if action=="revoke":self.pg.revoke(i["actorId"],i["sessionId"])
+        else:self.pg.branch_revoke(i["actorId"],i["branchId"])
+        with self.lock:
+            guard(c["transition"] is None,409,"TRANSITION_USED")
+            c["transition"]=action
+        return {"transitionCommitted":True,"controlId":control,"action":action}
+    def release(self,control):
+        c=self.get(control,"held-read",("held",))
+        with self.lock:
+            guard(c["transition"] is not None,409,"TRANSITION_REQUIRED")
+            guard(not c["gate"].is_set(),409,"RELEASE_USED")
+            c["gate"].set()
+        return {"released":True}
+    def evidence(self,control):
+        with self.lock:
+            c=self.controls.get(control)
+            guard(c is not None,404,"CONTROL_MISSING")
+            return {"runId":self.run_id,"controlId":control,"state":c["state"],
+                    "expires":c["expires"]>time.monotonic(),"sourceSha":self.source_sha}
+    def receipt(self,control):
+        c=self.get(control,"postcommit-loss",("consumed",))
+        i=c["identity"]
+        row=self.pg.journal(i)
+        guard(row.get("writeCount")==1 and row.get("auditCount")==1
+              and row.get("revision")==i["beforeRevision"]+1
+              and uid(row.get("draftId")),409,"RECEIPT_UNVERIFIED")
+        return {"runId":self.run_id,"requestId":i["requestId"],
+             "actorId":i["actorId"],"branchId":i["branchId"],
+             "appointmentId":i["appointmentId"],"petId":i["petId"],
+             "receiptId":row.get("receiptId"),"revision":row["revision"],
+             "writeCount":row["writeCount"],"auditCount":row["auditCount"],
+             "persisted":True}
+    def record(self,control,event,extra):
+        path=self.root/("astra007-"+control+".json")
+        payload={"runId":self.run_id,"controlId":control,"event":event,
+                 "sourceSha":self.source_sha,**extra}
+        tmp=self.root/("."+control+"."+secrets.token_hex(8))
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        try:
+            with os.fdopen(fd,"w") as f:
+                json.dump(payload,f,sort_keys=True)
+                f.flush();os.fsync(f.fileno())
+            os.replace(tmp,path)
+            directory=os.open(self.root,os.O_RDONLY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
+        finally:
+            if tmp.exists():tmp.unlink()
+    def cleanup(self):
+        with self.lock:
+            guard(not any(c["state"]=="held" for c in self.controls.values()),409,"HELD_ACTIVE")
+            guard(not any(c["state"]=="armed" and c["expires"]>time.monotonic()
+                          for c in self.controls.values()),409,"ARMED_ACTIVE")
+        # Does NOT delete real clinical or Auth records. Requires independent
+        # synthetic fixture teardown and operator custody verification.
+        return {"controlCount":len(self.controls),"clinicalRowsDeleted":False,
+                "authUsersDeleted":False,"storageObjectsDeleted":False,
+                "requiresIndependentCleanup":True}
+
+# Read-only local service endpoints implement independent fixture/controller plane.
+# The browser's patient API traffic goes through the same dedicated loopback
+# service behind a separately approved local TLS alias/egress-denied gateway.
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def respond(self,status,payload):
+        raw=json.dumps(payload,separators=(",",":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length",str(len(raw)))
+        self.end_headers();self.wfile.write(raw)
+    def dispatch(self):
+        guard(self.client_address[0]=="127.0.0.1",403,"LOOPBACK")
+        guard(self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}",
+              403,"HOST_SCOPE")
+        bridge=self.server.bridge
+        guard(self.headers.get("X-Dawney-Run-Id")==bridge.run_id,403,"RUN_SCOPE")
+        length=self.headers.get("Content-Length","0")
+        guard(length.isdigit() and int(length)<=MAX_BODY,400,"BODY_LIMIT")
+        body=self.rfile.read(int(length))
+        path=urlsplit(self.path)
+        guard(not path.query and not path.fragment,400,"NO_QUERY")
+        controller=path.path.startswith("/_astra007/")
+        if controller:
+            guard(hmac.compare_digest(self.headers.get("X-Dawney-Control-Key",""),
+                                      self.server.control_key),403,"CONTROL_KEY")
+            data=strict_json(body or b"{}")
+            guard(type(data) is dict,400,"CONTROL_BODY")
+            route=path.path
+            if route=="/_astra007/arm" and self.command=="POST":
+                answer=bridge.arm(data.get("kind"),data.get("identity"),data.get("ttlSeconds"))
+            elif route=="/_astra007/transition" and self.command=="POST":
+                answer=bridge.transition(data.get("controlId"),data.get("action"))
+            elif route=="/_astra007/release" and self.command=="POST":
+                answer=bridge.release(data.get("controlId"))
+            elif route=="/_astra007/state" and self.command=="POST":
+                answer=bridge.evidence(data.get("controlId"))
+            elif route=="/_astra007/receipt" and self.command=="POST":
+                answer=bridge.receipt(data.get("controlId"))
+            elif route=="/_astra007/cleanup" and self.command=="POST":
+                answer=bridge.cleanup()
+            else:raise Blocked(404,"NO_CONTROL_ROUTE")
+            return self.respond(200,answer)
+        guard(self.command=="POST",405,"METHOD")
+        token=self.headers.get("Authorization")
+        # The control ID never needs to be in the browser; it is resolved via
+        # scoped request UUID read from the actual JSON RPC body.
+        data=strict_json(body)
+        guard(type(data) is dict,400,"RPC_BODY")
+        if path.path==POSTCOMMIT:
+            nonce=data.get("p_request_id")
+            kind="postcommit-loss"
+        elif path.path==READ:
+            nonce=self.headers.get("X-Dawney-Read-Control")
+            kind="held-read"
+        else:raise Blocked(404,"RPC_NOT_INSTRUMENTED")
+        with bridge.lock:
+            matches=[(k,v) for k,v in bridge.controls.items()
+                     if v["kind"]==kind and v["state"]=="armed" and
+                     (v["identity"]["requestId"]==nonce if kind=="postcommit-loss" else k==nonce)]
+        guard(len(matches)==1,409,"NO_UNIQUE_PREARMED_CONTROL")
+        control=matches[0][0]
+        if kind=="postcommit-loss":
+            bridge.write(control,body,token)
+            self.close_connection=True
+            try:self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:pass
+            return
+        bridge.begin_read(control,body,token)
+        raise Blocked(500,"HELD_READ_UNEXPECTED_RETURN")
+    def do_POST(self):
+        try:self.dispatch()
+        except Blocked as exc:
+            try:self.respond(exc.code,{"error":exc.reason})
+            except OSError:pass
+        except (OSError,ValueError,TypeError):
+            try:self.respond(500,{"error":"FAULT_RUNTIME_ERROR"})
+            except OSError:pass
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--synthetic-only",action="store_true")
+    p.add_argument("--run-id",required=True)
+    p.add_argument("--source-sha",required=True)
+    p.add_argument("--db-name",default="dawney_fault_isolated")
+    p.add_argument("--pgpass",required=True)
+    p.add_argument("--custody",required=True)
+    p.add_argument("--control-key-file",required=True)
+    p.add_argument("--publishable-key-file",required=True)
+    a=p.parse_args()
+    guard(a.synthetic_only,403,"SYNTHETIC_ONLY")
+    clean_environment()
+    keyfile=private_file(a.control_key_file)
+    guard(keyfile.read_text().strip() and len(keyfile.read_text().strip())>=32,
+          400,"CONTROL_KEY_LENGTH")
+    publish=private_file(a.publishable_key_file).read_text().strip()
+    pg=PgAuthority(a.pgpass,a.db_name)
+    bridge=FaultBridge(a.run_id,pg,LocalPostgrest(),publish,a.custody,a.source_sha)
+    server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    server.bridge=bridge
+    server.control_key=keyfile.read_text().strip()
+    print(json.dumps({"host":"127.0.0.1","port":server.server_port,
+                      "class":"isolated-real-api-adapter-source-not-connected-qualification"}),flush=True)
+    try:server.serve_forever()
+    finally:server.server_close()
+
+if __name__=="__main__":
+    try:main()
+    except Blocked as exc:
+        raise SystemExit("ASTRA007_REFUSED:"+exc.reason)
