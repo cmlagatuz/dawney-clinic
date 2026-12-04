@@ -1,4 +1,4 @@
-name: ASTRA-008 fresh fault proof and dual-version offline qualification
+name: ASTRA-009 bigint audit and signed nonce two-stage offline qualification
 on:
   pull_request:
     paths:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   adapter-and-candidate-policy:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/008-fresh-fault-evidence-20261204' && github.event.pull_request.draft == true
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/009-bigint-two-stage-20261204' && github.event.pull_request.draft == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -68,11 +68,11 @@ jobs:
           cd "$historical/web"
           npm ci --ignore-scripts --no-audit --no-fund
           node ../scripts/release/mandatory-test-gate.mjs frontend 314
-      - name: CLOUD-005 focused 10-case fault contract (separate frozen sibling)
+      - name: CLOUD-006 focused 13+4 contract suites (separate frozen sibling)
         shell: bash
         run: |
           set -euo pipefail
           cloud="$RUNNER_TEMP/astra008-cloud-005"
-          git worktree add --detach "$cloud" 26069091c4c11cb86028499c4691652ea5e7acae
+          git worktree add --detach "$cloud" cee44c485502e385a4d7dc9c76b2a52b119757f7
           trap 'git worktree remove --force "$cloud"' EXIT
-          node --test "$cloud/web/tests/connected/fault-acceptance.test.mjs"
+          node --test "$cloud/web/tests/connected/fault-acceptance.test.mjs" "$cloud/web/tests/connected/fault-controller.test.mjs"
