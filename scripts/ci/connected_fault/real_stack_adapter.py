@@ -29,6 +29,8 @@ READ="/rest/v1/rpc/read_staff_patient_chart"
 RECONCILE="/rest/v1/rpc/reconcile_staff_clinical_draft"
 MAX_TTL=15
 MAX_BODY=8192
+MAX_RELAY_BODY=2*1024*1024
+ALIAS_ORIGIN='http://127.0.0.1:4173'
 FORBIDDEN=("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_ACCESS_TOKEN",
            "DATABASE_URL","VITE_SUPABASE_URL","PGHOST","PGPASSWORD","PGSERVICE",
            "PGDATABASE","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","http_proxy","https_proxy")
@@ -148,6 +150,27 @@ class PgAuthority:
         guard(obj=={"revokedCount":1},409,"BRANCH_REVOKE_NOT_PROVEN")
         guard(self.branch_inactive(actor,branch),503,"BRANCH_REVOKE_NOT_COMMITTED")
         return {"revokedCount":1,"remaining":0}
+    def inspect_stack(self):
+        # Read-only physical 23-version, Auth, Storage and RPC check. Exact
+        # version order comes from independently pinned source migration ledger.
+        ledger=Path(__file__).resolve().parents[3]/"docs/RC2_MIGRATION_BLOBS.tsv"
+        lines=[line.split("\\t") for line in ledger.read_text().splitlines()
+               if line and not line.startswith("#")]
+        guard(len(lines)==23,409,"SOURCE_MIGRATION_LEDGER")
+        versions=[row[3].split("/")[-1].split("_",1)[0] for row in lines]
+        guard(len(set(versions))==23,409,"SOURCE_MIGRATION_DUPLICATE")
+        result=self.query("""select json_build_object(
+           'pgMajor',current_setting('server_version_num')::int/10000,
+           'versions',(select coalesce(json_agg(version order by version),'[]'::json)
+                       from supabase_migrations.schema_migrations),
+           'auth',to_regclass('auth.sessions') is not null,
+           'storage',to_regclass('storage.objects') is not null,
+           'writer',to_regprocedure('public.save_staff_clinical_encounter_draft(uuid,uuid,uuid,uuid,integer,text,text,text,text)') is not null,
+           'receipt',to_regprocedure('public.reconcile_staff_clinical_draft(uuid,uuid,uuid,uuid,integer)') is not null)""")
+        guard(result.get("pgMajor")==17 and result.get("versions")==versions
+              and all(result.get(k) is True for k in ("auth","storage","writer","receipt")),
+              409,"REAL_STACK_NOT_23_MIGRATION_QUALIFIED")
+        return {"pgMajor":17,"migrationCount":23,"verified":True}
     def branch_inactive(self,actor,branch):
         guard(uid(actor) and uid(branch),400,"BRANCH_UUID")
         result=self.query(f"""select json_build_object('inactive',not exists(
@@ -176,6 +199,39 @@ class LocalPostgrest:
             return res.status,res.read(MAX_BODY+1)
         except (OSError,TimeoutError):
             raise Blocked(503,"ISOLATED_POSTGREST_UNAVAILABLE") from None
+        finally:conn.close()
+
+    def relay(self,method,path,body,headers):
+        # Generic Supabase API traffic passes only to fixed LOCAL Kong. This
+        # includes actual local GoTrue and Storage; never a caller URL.
+        guard(type(path) is str and path.startswith(("/auth/v1/","/rest/v1/","/storage/v1/"))
+              and not path.startswith(("/auth/v1/admin","/storage/v1/admin"))
+              and "//" not in path,403,"RELAY_PATH_DENIED")
+        guard(method in ("GET","POST","PATCH","PUT","DELETE","OPTIONS"),
+              405,"RELAY_METHOD")
+        guard(len(body)<=MAX_RELAY_BODY,413,"RELAY_BODY_LIMIT")
+        auth=headers.get("Authorization","")
+        apikey=headers.get("apikey","")
+        guard("service_role" not in auth and "sb_secret_" not in auth
+              and "service_role" not in apikey and "sb_secret_" not in apikey,
+              403,"PRIVILEGED_KEY_DENIED")
+        allow=("Authorization","apikey","Content-Type","Accept","Prefer",
+               "Range","Content-Range","X-Client-Info","X-Supabase-Api-Version")
+        outgoing={k:headers[k] for k in allow if k in headers}
+        conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=5)
+        try:
+            conn.request(method,path,body=body or None,headers=outgoing)
+            response=conn.getresponse()
+            payload=response.read(MAX_RELAY_BODY+1)
+            guard(len(payload)<=MAX_RELAY_BODY,502,"UPSTREAM_RESPONSE_TOO_LARGE")
+            selected={k:v for k,v in response.getheaders()
+                      if k.lower() in ("content-type","content-range","location",
+                                       "etag","accept-ranges","x-total-count")}
+            guard(response.status<300 or "location" not in selected,
+                  502,"UPSTREAM_REDIRECT_REFUSED")
+            return response.status,payload,selected
+        except (OSError,TimeoutError):
+            raise Blocked(503,"ISOLATED_API_UNAVAILABLE") from None
         finally:conn.close()
 
 class FaultBridge:
@@ -360,11 +416,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def respond(self,status,payload):
         raw=json.dumps(payload,separators=(",",":")).encode()
+        self.send_bytes(status,raw,{"Content-Type":"application/json"})
+    def send_bytes(self,status,raw,forward_headers=None):
         self.send_response(status)
-        self.send_header("Content-Type","application/json")
+        for name,value in (forward_headers or {}).items():
+            self.send_header(name,value)
         self.send_header("Cache-Control","no-store")
+        self.send_header("Access-Control-Allow-Origin",ALIAS_ORIGIN)
+        self.send_header("Access-Control-Allow-Methods","GET,POST,PATCH,PUT,DELETE,OPTIONS")
+        self.send_header("Access-Control-Allow-Headers","Authorization,apikey,content-type,prefer,range,x-client-info,x-supabase-api-version")
+        self.send_header("Vary","Origin")
         self.send_header("Content-Length",str(len(raw)))
-        self.end_headers();self.wfile.write(raw)
+        self.end_headers()
+        if self.command!="HEAD":self.wfile.write(raw)
     def dispatch(self):
         guard(self.client_address[0]=="127.0.0.1",403,"LOOPBACK")
         guard(self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}",
@@ -372,11 +436,14 @@ class Handler(BaseHTTPRequestHandler):
         bridge=self.server.bridge
         guard(self.headers.get("X-Dawney-Run-Id")==bridge.run_id,403,"RUN_SCOPE")
         length=self.headers.get("Content-Length","0")
-        guard(length.isdigit() and int(length)<=MAX_BODY,400,"BODY_LIMIT")
+        guard(self.headers.get("Transfer-Encoding") is None,400,"CHUNKED_DENIED")
+        guard(length.isdigit() and int(length)<=(MAX_BODY if self.path.startswith("/_astra007/") else MAX_RELAY_BODY),
+              413,"BODY_LIMIT")
         body=self.rfile.read(int(length))
         path=urlsplit(self.path)
-        guard(not path.query and not path.fragment,400,"NO_QUERY")
+        guard(not path.fragment,400,"FRAGMENT_DENIED")
         controller=path.path.startswith("/_astra007/")
+        if controller:guard(not path.query,400,"CONTROL_NO_QUERY")
         if controller:
             guard(hmac.compare_digest(self.headers.get("X-Dawney-Control-Key",""),
                                       self.server.control_key),403,"CONTROL_KEY")
@@ -397,10 +464,12 @@ class Handler(BaseHTTPRequestHandler):
                 answer=bridge.cleanup()
             else:raise Blocked(404,"NO_CONTROL_ROUTE")
             return self.respond(200,answer)
-        guard(self.command=="POST",405,"METHOD")
         token=self.headers.get("Authorization")
+        if path.path not in (POSTCOMMIT,READ) or self.command!="POST":
+            status,raw,headers=bridge.http.relay(self.command,self.path,body,self.headers)
+            return self.send_bytes(status,raw,headers)
         # The control ID never needs to be in the browser; it is resolved via
-        # scoped request UUID read from the actual JSON RPC body.
+        # a run-scoped prearmed request UUID and real token identity.
         data=strict_json(body)
         guard(type(data) is dict,400,"RPC_BODY")
         if path.path==POSTCOMMIT:
@@ -440,6 +509,17 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError,ValueError,TypeError):
             try:self.respond(500,{"error":"FAULT_RUNTIME_ERROR"})
             except OSError:pass
+    do_GET=do_POST
+    do_PATCH=do_POST
+    do_PUT=do_POST
+    do_DELETE=do_POST
+    def do_OPTIONS(self):
+        try:
+            guard(self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}",
+                  403,"HOST_SCOPE")
+            guard(self.headers.get("Origin")==ALIAS_ORIGIN,403,"CORS_ORIGIN")
+            self.send_bytes(204,b"")
+        except Blocked as exc:self.respond(exc.code,{"error":exc.reason})
 
 def main():
     p=argparse.ArgumentParser()
@@ -459,6 +539,7 @@ def main():
           400,"CONTROL_KEY_LENGTH")
     publish=private_file(a.publishable_key_file).read_text().strip()
     pg=PgAuthority(a.pgpass,a.db_name)
+    pg.inspect_stack()  # mandatory READ-ONLY local 23-migration/Auth/Storage preflight
     bridge=FaultBridge(a.run_id,pg,LocalPostgrest(),publish,a.custody,a.source_sha)
     server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
     server.bridge=bridge
