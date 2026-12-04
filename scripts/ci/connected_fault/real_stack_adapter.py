@@ -26,7 +26,7 @@ SHA=re.compile(r"[0-9a-f]{40}\Z")
 TOKEN=re.compile(r"[a-f0-9]{32}\Z")
 # PostgreSQL audit event_id is bigint GENERATED AS IDENTITY, not UUID.
 # Canonical positive signed-64-bit decimal text only.
-AUDIT_DECIMAL=re.compile(r"[1-9][0-9]{0,18}\\Z")
+AUDIT_DECIMAL=re.compile(r"[1-9][0-9]{0,18}$")
 def audit_id(value):
     return type(value) is str and bool(AUDIT_DECIMAL.fullmatch(value)) and int(value)<=9223372036854775807
 POSTCOMMIT="/rest/v1/rpc/save_staff_clinical_encounter_draft"
