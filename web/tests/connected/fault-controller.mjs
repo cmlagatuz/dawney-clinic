@@ -29,19 +29,19 @@ export function assertPacketAgainstRunner(packet,p){
 }
 export async function loadFaultOperatorPacket(p,which){
  check(['clinical','late'].includes(which))
- // These are references to private 0600 independently HMAC-signed operator
+ // These are references to private 0600 independently Ed25519-signed operator
  // packets, NOT credentials or a trusted execution claim in repository code.
  const packetPath=process.env['DAWNEY_FAULT_'+which.toUpperCase()+'_PACKET']
- const signingKeyPath=process.env.DAWNEY_FAULT_SIGNING_KEY
+ const verificationKeyPath=process.env.DAWNEY_FAULT_VERIFICATION_KEY
  check(typeof packetPath==='string'&&packetPath.startsWith('/')&&
-   typeof signingKeyPath==='string'&&signingKeyPath.startsWith('/'))
+   typeof verificationKeyPath==='string'&&verificationKeyPath.startsWith('/'))
  let module
  try{module=await import('../../../scripts/ci/connected_fault/node_controller.mjs')}
  catch{throw blocked()}
  check(typeof module.readApprovedOperatorPacket==='function'&&
   typeof module.createFaultController==='function')
  let packet
- try{packet=module.readApprovedOperatorPacket(packetPath,signingKeyPath)}
+ try{packet=module.readApprovedOperatorPacket(packetPath,verificationKeyPath)}
  catch{throw blocked()}
  assertPacketAgainstRunner(packet,p)
  return Object.freeze({packet,module,identity:packet.identity})
