@@ -95,6 +95,23 @@ class RealAdapterContract(unittest.TestCase):
         self.assertEqual(receipt["auditCount"],1)
         self.assertTrue(receipt["persisted"])
         self.assertTrue((self.root/("astra007-"+c+"-commit-ack-lost.json")).exists())
+    def test_missing_postcommit_custody_never_verifies_receipt(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        (self.root/("astra007-"+c+"-commit-ack-lost.json")).unlink()
+        self.err("POSTCOMMIT_CUSTODY_MISSING",self.bridge.receipt,c)
+    def test_tampered_postcommit_custody_never_verifies_receipt(self):
+        c=self.arm()
+        self.bridge.write(c,self.raw,jwt())
+        path=self.root/("astra007-"+c+"-commit-ack-lost.json")
+        evidence=json.loads(path.read_text())
+        evidence["requestId"]=A
+        path.write_text(json.dumps(evidence))
+        self.err("POSTCOMMIT_CUSTODY_MISMATCH",self.bridge.receipt,c)
+    def test_invalid_before_revision_refuses_arm(self):
+        identity=dict(IDENT,beforeRevision=True)
+        self.err("CONTROL_IDENTITY",self.bridge.arm,"postcommit-loss",identity,3)
+
     def test_same_control_reused_refuses_without_second_rpc(self):
         c=self.arm();self.bridge.write(c,self.raw,jwt())
         self.err("CONTROL_USED",self.bridge.write,c,self.raw,jwt())
