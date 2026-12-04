@@ -182,6 +182,19 @@ class RealAdapterContract(unittest.TestCase):
         self.assertEqual(len(self.http.calls),1)
         self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),1)
 
+    def test_response_after_control_ttl_cannot_claim_new_fault(self):
+        c=self.arm(ttl=1)
+        orig=self.http.request
+        def expire_then_return(path,body,auth,key):
+            result=orig(path,body,auth,key)
+            self.bridge.controls[c]["expires"]=time.monotonic()-1
+            return result
+        self.http.request=expire_then_return
+        self.err("CONTROL_EXPIRED_DURING_DISPATCH",self.bridge.write,c,self.raw,jwt())
+        self.assertEqual(self.bridge.evidence(c)["state"],"unknown")
+        self.assertEqual(self.pg.row["writeCount"],1)
+        self.assertEqual(len(list(self.root.glob("*commit-ack-lost.json"))),0)
+
     def test_unknown_commit_outcome_no_false_fault_event(self):
         c=self.arm()
         def timed_out(*args):
