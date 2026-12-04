@@ -256,7 +256,7 @@ class FaultBridge:
               400,"LOCAL_PUBLISHABLE_KEY")
         self.run_id,self.pg,self.http,self.key,self.source_sha=run_id,pg,http,publishable_key,source_sha
         self.root=private_file(custody_dir,exist=False)
-        guard(self.root.is_dir(),400,"CUSTODY_DIR")
+        guard(self.root.is_dir() and self.root.stat().st_mode&0o077==0,400,"CUSTODY_DIR")
         self.controls={}
         # Reservation lives for the entire run, including consumed and expired
         # controls. Never let one actor/nonce claim two fault occurrences.
@@ -365,6 +365,7 @@ class FaultBridge:
             raise
         with self.lock:
             c["state"]="unknown"
+        guard(time.monotonic()<c["expires"],409,"CONTROL_EXPIRED_DURING_DISPATCH")
         # Unknown HTTP result never produces an ACK-loss attestation; a
         # separately authorized receipt process may reconcile by nonce.
         # Only drop an authentic successful PostgREST RPC response.
