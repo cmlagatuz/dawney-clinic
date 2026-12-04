@@ -58,9 +58,9 @@ export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBran
  * ASTRA must disclose exact client/server handoff without loosening guards.
  * A disconnected local SQLite test cannot call this an acceptance PASS.
  */
-export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,nonce}){
+export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,nonce,freshSessionReadback}){
  const fault=acceptedConnectedFaultAdapter(adapter)
- if(!identity || !uuid.test(nonce))throw blocked('verified exact clinical fixture/nonce absent')
+ if(!identity || !uuid.test(nonce) || typeof freshSessionReadback!=='function')throw blocked('verified clinical fixture/nonce and fresh-browser readback absent')
  await fault.armCommittedResponseLoss(identity,nonce)
  try{
   await signIn(u,'veterinarian')
@@ -78,12 +78,20 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
   const receipt=await fault.verifySingleClinicalWrite(identity,nonce)
   verifyClinicalReceipt(receipt,{nonce,branchId:identity.branchId,actorId:identity.actorId,visitId:identity.visitId,revision:identity.beforeRevision})
   mark('clinical-uncertain-receipt')
+  // A completely new Chromium profile must recover persisted draft and own receipt.
+  // An in-place React rerender is insufficient evidence of fresh-session persistence.
+  const fresh=await freshSessionReadback({identity,nonce})
+  assert.equal(fresh?.draftVisible,true)
+  assert.equal(fresh?.originalReceiptFound,true)
+  assert.equal(fresh?.revision,identity.beforeRevision+1)
+  assert.equal(fresh?.newSaveRequests,0)
+  mark('clinical-uncertain-fresh-session')
   return receipt
  }finally{await fault.verifyCleanedControls(identity)}
 }
 export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,mark}){
  const fault=acceptedConnectedFaultAdapter(adapter)
- if(!identity || !identity.oldActor || !identity.newActor)throw blocked('independently controlled staff identities absent')
+ if(!identity || !identity.oldActor || !identity.newActor || !['branch-switch','account-switch'].includes(identity.uiTransition))throw blocked('approved independent identities and native context transition absent')
  // This MUST hold a real server response, not alter CDP/fetch/Promise timing.
  const held=await fault.armHeldResponse(identity)
  try{
@@ -94,10 +102,23 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   // Requires ASTRA's genuine session revocation or server-enforced branch switch,
   // followed by native UI account or branch change. No storage/JWT injection.
   await fault.transitionRealSession(held,identity)
+  if(identity.uiTransition==='branch-switch'){
+   if(!uuid.test(identity.newBranchId))throw blocked('new verified branch ID absent')
+   await u.select('#clinical-branch',identity.newBranchId)
+  }else{
+   // Actual native sign-out and fresh account login; never set localStorage/JWT.
+   if(typeof identity.nativeSwitchAccount!=='function')throw blocked('approved native account switch driver absent')
+   await identity.nativeSwitchAccount(u,signIn)
+  }
   mark('late-response-context-change')
+  // Old privileged rows/capabilities must already be absent before release.
+  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify(''+ 'ASTRA_FAULT_OLD_SCOPE_MARKER')+')'),true)
+  mark('late-response-stale-ui-clear')
   await fault.releaseHeldResponse(held)
   const receipt=await fault.verifyServerDenial(held,identity)
   verifyStaleBoundary(receipt,identity)
+  // Unreleased or late server success must never rehydrate the old patient/chart.
+  assert.equal(await u.b.value('!document.body.innerText.includes('+JSON.stringify('ASTRA_FAULT_OLD_SCOPE_MARKER')+')'),true)
   mark('late-response-denied')
   return receipt
  }finally{await fault.verifyCleanedControls(identity)}
