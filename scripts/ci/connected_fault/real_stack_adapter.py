@@ -469,7 +469,10 @@ class FaultBridge:
                 f.flush();os.fsync(f.fileno())
             # Atomic create-if-absent: os.replace would silently overwrite a
             # preexisting receipt. Hardlink fails if the event already exists.
-            os.link(tmp,path,follow_symlinks=False)
+            try:
+                os.link(tmp,path,follow_symlinks=False)
+            except FileExistsError:
+                raise Blocked(409,"DUPLICATE_CUSTODY_EVENT") from None
             directory=os.open(self.root,os.O_RDONLY)
             try:os.fsync(directory)
             finally:os.close(directory)
