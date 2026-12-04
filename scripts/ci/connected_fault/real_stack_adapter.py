@@ -122,6 +122,20 @@ class PgAuthority:
           'receiptId',(select event_id::text from clinic_private.clinical_draft_audit
               where actor_id='{a}' and branch_id='{b}' and pet_id='{p}'
                and appointment_id='{r}' and request_id='{n}'))""")
+    def nonce_usage(self,actor,nonce):
+        # Writer's idempotency uniqueness is (actor_id, request_id), NOT
+        # branch-scoped. A preflight limited to branch could miss cached writes.
+        guard(uid(actor) and uid(nonce),400,"NONCE_UUID")
+        return self.query(f"""select json_build_object(
+          'requestCount',(select count(*) from clinic_private.clinical_draft_requests
+                         where actor_id='{actor}' and request_id='{nonce}'),
+          'auditCount',(select count(*) from clinic_private.clinical_draft_audit
+                         where actor_id='{actor}' and request_id='{nonce}'))""")
+    @staticmethod
+    def nonce_unused(row):
+        return (type(row) is dict and type(row.get("requestCount")) is int
+                and type(row.get("auditCount")) is int
+                and row["requestCount"]==0 and row["auditCount"]==0)
     def session_live(self,actor,session):
         guard(uid(actor) and uid(session),400,"SESSION_UUID")
         obj=self.query(f"""select json_build_object('live',exists(
@@ -267,8 +281,24 @@ class FaultBridge:
             # Pre-arm independent authoritative journal query: no old cached
             # success may be disguised as a newly committed fault occurrence.
             if kind=="postcommit-loss":
+                usage=self.pg.nonce_usage(*key)
+                guard(self.pg.nonce_unused(usage),409,"REQUEST_ALREADY_COMMITTED")
                 row=self.pg.journal(identity)
                 guard(self.journal_absent(row),409,"REQUEST_ALREADY_COMMITTED")
+                # Durable per-actor/request reservation survives process crash,
+                # restart and overlapping fault processes sharing custody.
+                digest=hashlib.sha256((key[0]+":"+key[1]).encode()).hexdigest()
+                reservation=self.root/("reserved-"+digest)
+                try:
+                    fd=os.open(reservation,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                except FileExistsError:
+                    raise Blocked(409,"REQUEST_ALREADY_RESERVED") from None
+                with os.fdopen(fd,"w") as handle:
+                    handle.write(self.run_id)
+                    handle.flush();os.fsync(handle.fileno())
+                dirfd=os.open(self.root,os.O_RDONLY)
+                try:os.fsync(dirfd)
+                finally:os.close(dirfd)
             control=secrets.token_hex(16)
             self.reserved.add(key)
             self.controls[control]={"kind":kind,"identity":identity.copy(),
@@ -323,6 +353,8 @@ class FaultBridge:
             guard(c["state"]=="armed" and time.monotonic()<c["expires"],
                   409,"CONTROL_USED_OR_EXPIRED")
             guard(c["baselineAbsent"],409,"BASELINE_NOT_CAPTURED")
+            usage=self.pg.nonce_usage(i["actorId"],i["requestId"])
+            guard(self.pg.nonce_unused(usage),409,"REQUEST_ALREADY_COMMITTED")
             baseline=self.pg.journal(i)
             guard(self.journal_absent(baseline),409,"REQUEST_ALREADY_COMMITTED")
             c["state"]="dispatching"
