@@ -186,21 +186,21 @@ class Store:
         sid, branch, cid = (obj.get(k) for k in ("session_id","branch","control_id"))
         def op(con):
             row=self.session(con,sid,branch=branch)
-            self.control(con,cid,"held-read",sid,branch)
+            ctl=self.control(con,cid,"held-read",sid,branch)
             con.execute("UPDATE control SET state='held' WHERE id=?", (cid,))
-            return (row["actor"],row["epoch"])
+            return (row["actor"],row["epoch"],ctl["expires"])
         # Publish the in-memory release handle and committed SQL state atomically
         # to release callers; never expose state='held' without a releasable event.
         with self.lock:
             evt=threading.Event()
             self.holds[cid]=evt
             try:
-                actor, epoch = self.transaction(op)
+                actor, epoch, expires = self.transaction(op)
             except BaseException:
                 self.holds.pop(cid,None)
                 raise
         # Truly server-held boundary. Released only by explicit privileged control.
-        released=evt.wait(timeout=TTL_MAX_MS/1000)
+        released=evt.wait(timeout=max(0.0, expires-time.time()))
         def finalize(con):
             row=con.execute("SELECT * FROM control WHERE id=?",(cid,)).fetchone()
             require(row is not None and row["state"]=="held",409,"CONTROL_USED")
