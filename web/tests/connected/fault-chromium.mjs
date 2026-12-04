@@ -50,8 +50,12 @@ export async function withFaultChromium(fn){
      }
      used=true
      try{
-      if(typeof request.postData!=='string'||request.postData.length>8192)throw blocked()
-      const payload=JSON.parse(request.postData)
+      // Fetch.requestPaused may omit postData. Ask Chrome for the authentic
+      // paused request body; do not replace or replay the browser-generated UUID.
+      const raw=typeof request.postData==='string'?request.postData:
+       (await send('Fetch.getRequestPostData',{requestId:x.requestId})).postData
+      if(typeof raw!=='string'||raw.length>8192)throw blocked()
+      const payload=JSON.parse(raw)
       // Arm before the real request leaves Chromium; no application-side nonce override.
       await handle(payload,request)
       await send('Fetch.continueRequest',{requestId:x.requestId})
