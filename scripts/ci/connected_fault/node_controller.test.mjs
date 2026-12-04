@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,writeFileSync,chmodSync,rmSync} from 'node:fs'
+import {mkdtempSync,writeFileSync,chmodSync,rmSync,symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createHmac} from 'node:crypto'
@@ -44,6 +44,15 @@ test('signed offline packet loads only from private files',()=>{
   const p=readApprovedOperatorPacket(f.paths.packet,f.paths.key)
   assert.equal(p.identity.actorId,ID.actorId)
   assert.equal(p.sourceSha,'a'.repeat(40))
+ }finally{f.cleanup()}
+})
+test('symbolic link packet and nonprivate parent are rejected',()=>{
+ const f=fixture();try{
+  const symlink=join(f.paths.packet,'..','packet-link.json')
+  symlinkSync(f.paths.packet,symlink)
+  assert.throws(()=>readApprovedOperatorPacket(symlink,f.paths.key),/PRIVATE_FILE_REQUIRED/)
+  chmodSync(join(f.paths.packet,'..'),0o755)
+  assert.throws(()=>readApprovedOperatorPacket(f.paths.packet,f.paths.key),/PRIVATE_FILE_REQUIRED/)
  }finally{f.cleanup()}
 })
 test('tampered packet is rejected',()=>{
