@@ -43,12 +43,12 @@ export async function loadFaultOperatorPacket(p,{path=process.env.DAWNEY_FAULT_O
   typeof config.reviewReceipt==='string'&&/^[A-Za-z0-9_.:/-]{16,180}$/.test(config.reviewReceipt))
  check(typeof config.validUntil==='string'&&Number.isFinite(Date.parse(config.validUntil))&&Date.parse(config.validUntil)>Date.now())
  check(config?.identities?.clinical&&config?.identities?.late)
- const clinical=validIdentity(config.identities.clinical),late=validIdentity(config.identities.late)
+ check(config?.noncePolicy==='observe-original-browser-rpc-before-forward')
+ const clinical=validIdentity({...config.identities.clinical,requestId:config.identities.clinical.requestId??config.identities.late.requestId}),late=validIdentity(config.identities.late)
  for(const i of [clinical,late])check(i.branchId===p.branchId&&i.petId===p.checkedInPetId&&i.appointmentId===p.checkedInVisitId)
  check(clinical.actorId===late.actorId&&clinical.sessionId===late.sessionId&&
   clinical.requestId!==late.requestId)
- check(config?.cleanupEvidence?.status==='independently-verified'&&
-  typeof config.cleanupEvidence?.receipt==='string'&&config.cleanupEvidence.receipt.length>=16)
+ check(config?.cleanupEvidence?.status==='pending-independent-disposition')
  const secret=(await privateBytes(config.controlKeyPath)).toString('utf8').trim()
  check(secret.length>=32&&secret.length<=256&&/^[A-Za-z0-9_-]+$/.test(secret))
  return Object.freeze({config,clinical,late,secret})
@@ -136,20 +136,19 @@ export function createFaultController(packet,{fetchImpl=fetch}={}){
   verifyServerDenial:async(id,identity)=>{
    check(controls.get(id)?.identity===identity)
    const s=await state(id,'consumed')
-   // The state endpoint alone does NOT prove HTTP403 or zero mutations.
-   // Separate operator-attested denial probe remains mandatory.
-   check(s.independentDenial===true&&s.httpStatus===403&&s.privilegedWriteCountAfter===0)
-   return {...s,serverHeld:true,wasReleased:true,authorizationDenied:true,
-    oldScopeRowsAfter:0,oldScopeActionsAfter:0,newScopeCorrect:true,
-    privilegedWriteCountAfter:0,independentAuditConfirmed:true}
+   // Actual endpoint only returns state today: do NOT forge denial/mutation fields.
+   // ASTRA-008 must deliver a reviewed independent denial/cleanup receipt endpoint.
+   check(s.independentDenial===true&&s.httpStatus===403&&s.privilegedWriteCountAfter===0&&
+    s.authorizationDenied===true&&s.independentAuditConfirmed===true)
+   return s
   },
   verifyCleanedControls:async()=>{
    const c=await post('cleanup',{})
    check(c.requiresIndependentCleanup===true&&c.clinicalRowsDeleted===false&&
     c.authUsersDeleted===false&&c.storageObjectsDeleted===false)
    // Never accept controller-local cleanup as an independent zero-residual proof.
-   check(config.cleanupEvidence?.status==='independently-verified')
-   return c
+   // The current API explicitly leaves Auth/DB/Storage untouched; cannot PASS.
+   throw blocked()
   }
  })
 }
