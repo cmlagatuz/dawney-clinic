@@ -128,3 +128,14 @@ export async function controlledLateBrowser({u,adapter,signIn,clinical,identity,
   return receipt
  }finally{await fault.verifyCleanedControls(identity)}
 }
+
+/** Preserve both mandatory terminal rows, including after an earlier blocking
+ * case or a fatal predecessor. This never upgrades NOT_RUN/BLOCKED to PASS. */
+export function faultResultRows(rows){
+ const seen=new Set()
+ for(const row of rows){
+  assert.ok(row&&typeof row.id==='string'&&!seen.has(row.id),'duplicate or invalid scenario result')
+  seen.add(row.id)
+ }
+ return FAULT_IDS.map(id=>rows.find(row=>row.id===id)??{id,status:'NOT_RUN'})
+}
