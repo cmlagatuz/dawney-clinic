@@ -105,11 +105,6 @@ class RealAdapterContract(unittest.TestCase):
     def test_rpc_error_refuses_no_fake_commit(self):
         c=self.arm();self.http.status=403
         self.err("CLINICAL_RPC_DID_NOT_COMMIT",self.bridge.write,c,self.raw,jwt())
-    def test_actor_token_mismatch_denied_before_real_rpc(self):
-        c=self.arm()
-        self.err("TOKEN_ACTOR_MISMATCH",self.bridge.write,c,
-                 self.raw,jwt().replace("Bearer a.","Bearer x."))
-        # changing header still leaves same JWT payload; test wrong actor instead:
     def test_wrong_actor_jwt_rejected(self):
         c=self.arm()
         payload=base64.urlsafe_b64encode(json.dumps({"sub":B,"session_id":S}).encode()).decode().rstrip("=")
