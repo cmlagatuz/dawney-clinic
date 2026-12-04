@@ -1,4 +1,4 @@
-name: ASTRA-004 immutable identity and offline Phase 3 equivalent (not admission)
+name: ASTRA-005 independently anchored identity and offline Phase 3 equivalent (not admission)
 on:
   pull_request:
     paths:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   immutable-review:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/004-offline-identity-binding-20261202' && github.event.pull_request.draft == true
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/005-release-verifier-security-20261204' && github.event.pull_request.draft == true
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -21,9 +21,19 @@ jobs:
       - name: Synthetic positive and negative identity fixtures
         run: python3 -B scripts/ci/final_identity/test_verify.py
       - name: Exact immutable source provenance (NOT admission)
-        run: python3 -B scripts/ci/final_identity/verify.py verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The expectation is supplied by GitHub PR metadata, not the checked-out candidate.
+          # Retrieve its tree identity independently from GitHub Git Object API.
+          REVIEW_TREE="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$REVIEW_SHA" --jq '.tree.sha')"
+          test -n "$REVIEW_TREE"
+          python3 -B scripts/ci/final_identity/verify.py verify --expected-head "$REVIEW_SHA" --expected-tree "$REVIEW_TREE"
   phase3-offline-equivalent:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/004-offline-identity-binding-20261202' && github.event.pull_request.draft == true
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/005-release-verifier-security-20261204' && github.event.pull_request.draft == true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -45,7 +55,7 @@ jobs:
       - name: Phase3 equivalent exact 342-name frontend qualification
         run: |
           set -euo pipefail
-          npm test | tee "$RUNNER_TEMP/astra004.tap"
+          npm test | tee "$RUNNER_TEMP/astra005.tap"
           python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/astra004.tap"
       - name: Phase3 equivalent smoke syntax
         run: node --check tests/integration/smoke.mjs
