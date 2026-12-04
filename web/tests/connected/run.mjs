@@ -16,7 +16,7 @@ import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './c
 import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs'
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
-import {acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
+import {FAULT_IDS,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -179,7 +179,7 @@ async function clinical(u,role){
  await step('clinical-encounter',async()=>{await u.clickSel('#clinical-tab-encounter');await u.wait('!!document.querySelector(".clinical-encounter-editor")')})
 }
 async function run(id,fn){
- if(failed||blocked)return
+ if(failed||blocked&&!FAULT_IDS.includes(id))return
  activeCase=id;activeDiagnostic=createCaseDiagnostic(id)
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
  catch(e){
