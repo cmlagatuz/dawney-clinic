@@ -1,4 +1,4 @@
-name: ASTRA-007 real-stack adapter source and dual-version offline qualification
+name: ASTRA-008 fresh fault proof and dual-version offline qualification
 on:
   pull_request:
     paths:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   adapter-and-candidate-policy:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/007-real-stack-fault-adapter-20261204' && github.event.pull_request.draft == true
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/008-fresh-fault-evidence-20261204' && github.event.pull_request.draft == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -32,12 +32,14 @@ jobs:
           git diff --name-only 24f558917b21f2d93d219a75eeef2cf979d48568 HEAD > "$RUNNER_TEMP/changed"
           test -s "$RUNNER_TEMP/changed"
           if grep -Ev '^(scripts/ci/connected_fault/[^/]+|docs/ASTRA007_REAL_STACK_FAULT_HANDOFF.md|\.github/workflows/astra007-real-stack-offline\.yml)$' "$RUNNER_TEMP/changed"; then
-            echo "ASTRA007 unauthorized source delta"; exit 1
+            echo "ASTRA008 unauthorized source delta"; exit 1
           fi
       - name: Real-stack adapter contract regressions (OFFLINE only)
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v
+      - name: Signed Node-only controller and independent disposition regressions
+        run: node --test scripts/ci/connected_fault/node_controller.test.mjs
       - name: Preserve original historical 13 test release safeguard
         run: node scripts/release/mandatory-test-gate.mjs regression 13
       - uses: actions/setup-node@v4
@@ -66,11 +68,11 @@ jobs:
           cd "$historical/web"
           npm ci --ignore-scripts --no-audit --no-fund
           node ../scripts/release/mandatory-test-gate.mjs frontend 314
-      - name: CLOUD-004 nested fault contract self-tests (separate frozen sibling)
+      - name: CLOUD-005 focused 10-case fault contract (separate frozen sibling)
         shell: bash
         run: |
           set -euo pipefail
-          cloud="$RUNNER_TEMP/astra007-cloud-004"
-          git worktree add --detach "$cloud" 239aef3497d3b53f8c83ab24db2a90d883175206
+          cloud="$RUNNER_TEMP/astra008-cloud-005"
+          git worktree add --detach "$cloud" 26069091c4c11cb86028499c4691652ea5e7acae
           trap 'git worktree remove --force "$cloud"' EXIT
           node --test "$cloud/web/tests/connected/fault-acceptance.test.mjs"
