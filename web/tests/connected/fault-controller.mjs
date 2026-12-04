@@ -44,7 +44,7 @@ export async function loadFaultOperatorPacket(p,{path=process.env.DAWNEY_FAULT_O
  check(typeof config.validUntil==='string'&&Number.isFinite(Date.parse(config.validUntil))&&Date.parse(config.validUntil)>Date.now())
  check(config?.identities?.clinical&&config?.identities?.late)
  check(config?.noncePolicy==='observe-original-browser-rpc-before-forward')
- const clinical=validIdentity({...config.identities.clinical,requestId:config.identities.clinical.requestId??config.identities.late.requestId}),late=validIdentity(config.identities.late)
+ const clinical=validIdentity(config.identities.clinical),late=validIdentity(config.identities.late)
  for(const i of [clinical,late])check(i.branchId===p.branchId&&i.petId===p.checkedInPetId&&i.appointmentId===p.checkedInVisitId)
  check(clinical.actorId===late.actorId&&clinical.sessionId===late.sessionId&&
   clinical.requestId!==late.requestId)
@@ -122,7 +122,17 @@ export function createFaultController(packet,{fetchImpl=fetch}={}){
    // Actual browser navigation refresh invokes the genuine chart RPC. No fetch override.
    await u.click('Reload authoritative history','.clinical-encounter-editor')
   },
-  awaitRealServerHold:async id=>state(id,'held'),
+  awaitRealServerHold:async id=>{
+   const until=Date.now()+4500
+   while(Date.now()<until){
+    const s=await post('state',{controlId:id})
+    check(s.runId===config.runId&&s.controlId===id&&s.sourceSha===config.sourceSha)
+    if(s.state==='held'){controls.get(id).state='held';return s}
+    check(s.state==='armed')
+    await new Promise(done=>setTimeout(done,100))
+   }
+   throw blocked()
+  },
   transitionRealSession:async(id,identity)=>{
    check(controls.get(id)?.identity===identity)
    const result=await post('transition',{controlId:id,action:identity.uiTransition==='account-switch'?'revoke':'branch-revoke'})
@@ -147,8 +157,19 @@ export function createFaultController(packet,{fetchImpl=fetch}={}){
    check(c.requiresIndependentCleanup===true&&c.clinicalRowsDeleted===false&&
     c.authUsersDeleted===false&&c.storageObjectsDeleted===false)
    // Never accept controller-local cleanup as an independent zero-residual proof.
-   // The current API explicitly leaves Auth/DB/Storage untouched; cannot PASS.
-   throw blocked()
+   // Full independent operator residual inventory MUST be supplied after cleanup.
+   // The current ASTRA-007 endpoint does not provide this, so remain BLOCKED.
+   const digest=process.env.DAWNEY_FAULT_CLEANUP_SHA256
+   check(typeof digest==='string'&&/^[a-f0-9]{64}$/.test(digest))
+   const bytes=await privateBytes(config.cleanupReceiptPath)
+   check(createHash('sha256').update(bytes).digest('hex')===digest)
+   let proof;try{proof=JSON.parse(bytes.toString('utf8'))}catch{throw blocked()}
+   check(proof?.runId===config.runId&&proof?.sourceSha===config.sourceSha&&
+    proof?.status==='independently-verified'&&proof?.operatorSignatureVerified===true&&
+    proof?.zeroResidual===true&&proof?.clinicalRows===0&&proof?.authRows===0&&
+    proof?.storageRows===0&&proof?.mailMessages===0&&proof?.browserProfiles===0&&
+    proof?.activeControls===0&&typeof proof.reviewerReceipt==='string'&&proof.reviewerReceipt.length>=16)
+   return c
   }
  })
 }
