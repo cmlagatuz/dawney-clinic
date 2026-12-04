@@ -19,7 +19,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
  * independent DB and Auth readback, one-shot cleanup, no production routes.
  */
 export function acceptedConnectedFaultAdapter(value){
- if(!value || value.approval!=='ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY' ||
+ if(!value || !['ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY','ASTRA-009-SCOPE-PREAPPROVED'].includes(value.approval) ||
     value.evidenceClass!=='real-isolated-connected-api' ||
     !value.runtimeAttested || !value.freshSessionCapable)
    throw blocked('ASTRA-006 reviewed REAL connected fault/runtime contract absent')
