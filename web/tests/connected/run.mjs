@@ -16,7 +16,7 @@ import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './c
 import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs'
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
-import {FAULT_IDS,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
+import {FAULT_IDS,faultResultRows,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -39,7 +39,7 @@ let activeDiagnostic,activeCase
 const directStep=(_name,fn)=>fn()
 const mark=name=>activeDiagnostic.mark(name)
 const cases=['public','owner-register','owner-persistence','owner-isolation','staff-request','admin-review','staff-persistence','operations','owner-status','clinical','clinical-admin','clinical-role-denial','inventory','pharmacy','inventory-edit','accountant-denial','session-transition','network-retry','owner-cancel','finance-unavailable','private-attachment','attachment-owner-isolation','email-callback','email-recovery','accessibility-mobile','clinical-uncertain','controlled-late-response','additional-lifecycle']
-const report=async()=>writeFile(resolve(out,'result.json'),JSON.stringify({frozenSha:p.frozenSha,sourceSha:p.sourceSha,applicationWeb:p.applicationWeb,harnessSha:p.harnessSha,combinedSha:p.combinedSha,webTree:p.webTree,runId:p.runId,runtimeEvidence:p.runtimeEvidence,evidenceClass:'isolated-synthetic-real-api-browser-not-hosted',results:cases.map(id=>results.find(x=>x.id===id)??{id,status:'NOT_RUN'})},null,2),{mode:0o600})
+const report=async()=>writeFile(resolve(out,'result.json'),JSON.stringify({frozenSha:p.frozenSha,sourceSha:p.sourceSha,applicationWeb:p.applicationWeb,harnessSha:p.harnessSha,combinedSha:p.combinedSha,webTree:p.webTree,runId:p.runId,runtimeEvidence:p.runtimeEvidence,evidenceClass:'isolated-synthetic-real-api-browser-not-hosted',results:cases.map(id=>faultResultRows(results).find(x=>x.id===id)??results.find(x=>x.id===id)??{id,status:'NOT_RUN'})},null,2),{mode:0o600})
 let previewServer,failed=false,blocked=false,origin,fileDir
 const marker='Synthetic '+p.runId
 const pet=marker+' patient',concern=marker+' appointment',draft=marker+' encounter'
@@ -183,10 +183,11 @@ async function run(id,fn){
  activeCase=id;activeDiagnostic=createCaseDiagnostic(id)
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
  catch(e){
-  blocked=e?.blocked===true;failed=!blocked
-  results.push({id,status:blocked?'BLOCKED':'FAIL',reason:blocked?'local runtime dependency unavailable':'browser assertion failed; inspect isolated runtime privately',
-   ...(!blocked?{diagnostic:activeDiagnostic.failure(e)}:{})})
-  console.error(id+': '+(blocked?'BLOCKED':'FAIL')+' (no raw browser data logged)')
+  const caseBlocked=e?.blocked===true
+  blocked=blocked||caseBlocked;failed=failed||!caseBlocked
+  results.push({id,status:caseBlocked?'BLOCKED':'FAIL',reason:caseBlocked?'local runtime dependency unavailable':'browser assertion failed; inspect isolated runtime privately',
+   ...(!caseBlocked?{diagnostic:activeDiagnostic.failure(e)}:{})})
+  console.error(id+': '+(caseBlocked?'BLOCKED':'FAIL')+' (no raw browser data logged)')
  }
  finally{await report();activeDiagnostic=undefined;activeCase=undefined}
 }
