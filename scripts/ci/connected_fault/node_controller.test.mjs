@@ -37,15 +37,15 @@ function fixture(){
  const evidence=(path,obj)=>save(path,JSON.stringify(sign(obj,key)))
  return {paths,body,key,emit,evidence,cleanup:()=>rmSync(root,{recursive:true,force:true})}
 }
-const makeStage9=(f)=>{
+const makeStage9=(f,kind='postcommit-loss')=>{
  f.body.contractVersion='ASTRA-009-v1'
  f.body.approval='ASTRA-009-SCOPE-PREAPPROVED'
  f.body.approvalId=u('3')
  f.body.approvedAt=Date.now()-2000
- f.body.operationKind='postcommit-loss'
+ f.body.operationKind=kind
  f.body.runtimeReceiptPath=f.paths.runtime
  f.body.freshSessionReceiptPath=f.paths.fresh
- f.body.identity.requestId=null
+ f.body.identity.requestId=kind==='postcommit-loss'?null:ID.requestId
  f.emit()
  return readApprovedOperatorPacket(f.paths.packet,f.paths.key)
 }
@@ -58,17 +58,19 @@ const bindAndAttest=(f,controller)=>{
   approvalId:source.approvalId,actorId:ID.actorId,sessionId:ID.sessionId,
   branchId:ID.branchId,petId:ID.petId,appointmentId:ID.appointmentId,
   requestId:ID.requestId}
- f.evidence(f.paths.binding,{kind:'original-browser-nonce-binding',...common,
-  beforeRevision:ID.beforeRevision,
-  payloadSha256:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
-  approvedAt:Date.now()-1000,expiresAt:source.expiresAt})
- controller.authorizeObservedBrowserNonce(payload,f.paths.binding)
+ if(source.operationKind==='postcommit-loss'){
+  f.evidence(f.paths.binding,{kind:'original-browser-nonce-binding',...common,
+   beforeRevision:ID.beforeRevision,
+   payloadSha256:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+   approvedAt:Date.now()-1000,expiresAt:source.expiresAt})
+  controller.authorizeObservedBrowserNonce(payload,f.paths.binding)
+ }
  f.evidence(f.paths.runtime,{kind:'isolated-runtime-attestation',...common,
-  requestId:null,pgMajor:17,migrationCount:23,authLive:true,postgrestLive:true,
+  requestId:source.operationKind==='held-read'?ID.requestId:null,pgMajor:17,migrationCount:23,authLive:true,postgrestLive:true,
   storageLive:true,tlsAliasTrusted:true,denyAllEgress:true,
   operatorApproved:true,sourceTreeVerified:true})
  f.evidence(f.paths.fresh,{kind:'fresh-session-readiness',...common,
-  requestId:null,freshProfileCreated:true,freshSignedIn:true,newAuthSession:true,
+  requestId:source.operationKind==='held-read'?ID.requestId:null,freshProfileCreated:true,freshSignedIn:true,newAuthSession:true,
   independentReadback:true,noBlindRetry:true})
  controller.verifyIndependentReadiness()
 }
@@ -214,7 +216,7 @@ test('valid independent signed zero residual cleanup accepted',async()=>{
 })
 test('held denial requires independently signed evidence',async()=>{
  const f=fixture();try{
-  const p=makeStage9(f)
+  const p=makeStage9(f,'held-read')
   const controlId='1'.repeat(32)
   const controller=createFaultController(p,fakeFetch((url)=>{
    if(url.endsWith('/arm'))return {controlId,runId:p.runId,requestId:ID.requestId}
