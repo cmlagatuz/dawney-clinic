@@ -204,16 +204,24 @@ class Store:
         def finalize(con):
             row=con.execute("SELECT * FROM control WHERE id=?",(cid,)).fetchone()
             require(row is not None and row["state"]=="held",409,"CONTROL_USED")
+            # Consume control durably even on a denied/expired reply: raising
+            # within the transaction would roll this cleanup state back.
             con.execute("UPDATE control SET state='consumed' WHERE id=?", (cid,))
-            require(released and row["expires"]>time.time(),409,"CONTROL_EXPIRED")
-            current=self.session(con,sid,actor,branch)
-            require(current["epoch"]==epoch,403,"STALE_SESSION_EPOCH")
+            if not released or row["expires"]<=time.time():
+                return (409,"CONTROL_EXPIRED")
+            try:
+                current=self.session(con,sid,actor,branch)
+                require(current["epoch"]==epoch,403,"STALE_SESSION_EPOCH")
+            except FaultError as exc:
+                return (exc.status,exc.reason)
             con.execute("INSERT INTO event (run_id,kind,control_id) VALUES (?,?,?)",
                         (self.run_id,"held-read-released",cid))
-            return {"actor":actor,"branch":branch,"session_id":sid,
-                    "epoch":epoch,"status":"authorized-read"}
+            return (200,{"actor":actor,"branch":branch,"session_id":sid,
+                         "epoch":epoch,"status":"authorized-read"})
         try:
-            return self.transaction(finalize)
+            status, result = self.transaction(finalize)
+            require(status == 200,status,result)
+            return result
         finally:
             with self.lock:
                 self.holds.pop(cid,None)
