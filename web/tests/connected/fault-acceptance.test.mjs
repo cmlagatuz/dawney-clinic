@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {assertBrowserAuthCorrelation,validateOriginalBrowserRpc,assertPacketAgainstRunner} from './fault-controller.mjs'
 import {FAULT_IDS,acceptedConnectedFaultAdapter,verifyClinicalReceipt,verifyStaleBoundary,faultResultRows,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 
 const id=x=>x+'0000-0000-4000-8000-000000000000'.slice(x.length)
@@ -11,7 +12,7 @@ test('without ASTRA reviewed binding neither browser scenario can start',async()
  await assert.rejects(controlledLateBrowser(hooks),e=>e.blocked===true)
 })
 test('synthetic SQLite / response interception cannot qualify as connected',()=>{
- for(const v of [null,{}, {approval:'ASTRA-006-CONNECTED-REVIEWED',evidenceClass:'sqlite-local-fault'}, {approval:'ASTRA-006-CONNECTED-REVIEWED',evidenceClass:'real-isolated-connected-api',runtimeAttested:true,freshSessionCapable:true}])
+ for(const v of [null,{}, {approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',evidenceClass:'sqlite-local-fault'}, {approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',evidenceClass:'real-isolated-connected-api',runtimeAttested:true,freshSessionCapable:true}])
   assert.throws(()=>acceptedConnectedFaultAdapter(v),e=>e.blocked===true)
 })
 test('receipt requires exactly one durable write and audit',()=>{
@@ -33,7 +34,7 @@ test('stale boundary requires real denial, cleared UI, no privileges and indepen
 test('invalid adapter identity and missing mandatory transport methods are BLOCKED',()=>{
  const methods=['armCommittedResponseLoss','verifyCommittedLoss','verifySingleClinicalWrite','armHeldResponse','beginHeldBrowserRead','awaitRealServerHold','transitionRealSession','releaseHeldResponse','verifyServerDenial','verifyCleanedControls']
  const valid=Object.fromEntries(methods.map(name=>[name,()=>{}]))
- const basic={approval:'ASTRA-006-CONNECTED-REVIEWED',evidenceClass:'real-isolated-connected-api',runtimeAttested:true,freshSessionCapable:true,...valid}
+ const basic={approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',evidenceClass:'real-isolated-connected-api',runtimeAttested:true,freshSessionCapable:true,...valid}
  for(const key of ['approval','evidenceClass','runtimeAttested','freshSessionCapable']){
   const value={...basic,[key]:key.endsWith('Capable')||key.endsWith('Attested')?false:'wrong'}
   assert.throws(()=>acceptedConnectedFaultAdapter(value),e=>e.blocked===true,key)
@@ -75,4 +76,48 @@ test('both browser scenarios refuse missing independent runtime before UI action
  await assert.rejects(clinicalUncertainBrowser(hooks),e=>e.blocked===true)
  await assert.rejects(controlledLateBrowser(hooks),e=>e.blocked===true)
  assert.equal(actions,0)
+})
+
+test('ASTRA008 packet binds exact frozen runtime and original signed UUIDs',()=>{
+ const a='123e4567-e89b-42d3-a456-426614174000',b='123e4567-e89b-42d3-a456-426614174001'
+ const p={runId:'synthetic-run-42',combinedSha:'a'.repeat(40),branchId:a,
+  checkedInPetId:a,checkedInVisitId:a}
+ const packet={contractVersion:'ASTRA-008-v1',runId:p.runId,sourceSha:p.combinedSha,
+  syntheticOnly:true,identity:{actorId:a,sessionId:a,branchId:a,petId:a,
+   appointmentId:a,requestId:b,beforeRevision:1}}
+ assert.equal(assertPacketAgainstRunner(packet,p),true)
+ for(const mutate of [
+  {...packet,runId:'wrong-run'},
+  {...packet,sourceSha:'b'.repeat(40)},
+  {...packet,identity:{...packet.identity,branchId:b}},
+  {...packet,identity:{...packet.identity,requestId:'not-uuid'}},
+  {...packet,identity:{...packet.identity,beforeRevision:-1}}
+ ])assert.throws(()=>assertPacketAgainstRunner(mutate,p),e=>e.blocked===true)
+})
+test('actual browser request body and JWT correlation cannot drift from operator ticket',()=>{
+ const a='123e4567-e89b-42d3-a456-426614174000',b='123e4567-e89b-42d3-a456-426614174001'
+ const identity={actorId:a,sessionId:a,branchId:a,petId:a,appointmentId:a,
+  requestId:b,beforeRevision:1}
+ assert.equal(validateOriginalBrowserRpc({p_branch:a,p_pet:a,p_appointment:a,
+  p_request_id:b,p_expected_revision:1},identity,'save'),true)
+ for(const k of ['p_branch','p_pet','p_appointment','p_request_id','p_expected_revision']){
+  const good={p_branch:a,p_pet:a,p_appointment:a,p_request_id:b,p_expected_revision:1}
+  assert.throws(()=>validateOriginalBrowserRpc({...good,[k]:'wrong'},identity,'save'),e=>e.blocked===true)
+ }
+ assert.equal(validateOriginalBrowserRpc({p_branch:a,p_pet:a,p_section:'drafts'},identity,'read'),true)
+ assert.throws(()=>validateOriginalBrowserRpc({p_branch:a,p_pet:a,p_section:'invoices'},identity,'read'))
+ assert.doesNotThrow(()=>assertBrowserAuthCorrelation({actorId:a,sessionId:a},identity))
+ assert.throws(()=>assertBrowserAuthCorrelation({actorId:b,sessionId:a},identity),e=>e.blocked===true)
+ assert.throws(()=>assertBrowserAuthCorrelation({actorId:a,sessionId:b},identity),e=>e.blocked===true)
+})
+test('ASTRA008 shipped source-only readiness is not accepted as connected',()=>{
+ const callbacks=Object.fromEntries([
+  'armCommittedResponseLoss','verifyCommittedLoss','verifySingleClinicalWrite','armHeldResponse',
+  'beginHeldBrowserRead','awaitRealServerHold','transitionRealSession','releaseHeldResponse',
+  'verifyServerDenial','verifyCleanedControls'].map(x=>[x,async()=>{}]))
+ assert.throws(()=>acceptedConnectedFaultAdapter({
+  approval:'ASTRA-008-SOURCE-REVIEWED-OPERATOR-ONLY',
+  evidenceClass:'real-isolated-connected-api',
+  runtimeAttested:false,freshSessionCapable:false,...callbacks
+ }),e=>e.blocked===true)
 })
