@@ -16,6 +16,7 @@ import {createCaseDiagnostic,verifySignedInIdentity,fillBookingSelect} from './c
 import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs'
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
+import {FAULT_IDS,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -178,7 +179,7 @@ async function clinical(u,role){
  await step('clinical-encounter',async()=>{await u.clickSel('#clinical-tab-encounter');await u.wait('!!document.querySelector(".clinical-encounter-editor")')})
 }
 async function run(id,fn){
- if(failed||blocked)return
+ if(failed||blocked&&!FAULT_IDS.includes(id))return
  activeCase=id;activeDiagnostic=createCaseDiagnostic(id)
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
  catch(e){
@@ -880,11 +881,23 @@ try{
    })
   }
  })
- // True committed-but-lost acknowledgement and delayed/denied reader require
- // ASTRA's independently controlled real server/proxy fault interface. Never
- // substitute an intercepted response or mark a theoretical scenario passed.
- results.push({id:'clinical-uncertain',status:'BLOCKED',reason:'real committed-response loss control not yet contracted'})
- results.push({id:'controlled-late-response',status:'BLOCKED',reason:'real held/denied response and account-switch control not yet contracted'})
+ // CLOUD-004: These are now executable case calls in the ordered browser
+ // plan. Admission intentionally BLOCKS before Chromium until ASTRA publishes
+ // the reviewed real connected fault protocol. The SQLite demonstration is
+ // NOT an accepted adapter and MUST NOT be substituted for live API semantics.
+ await run('clinical-uncertain',async()=>{
+  const adapter=acceptedConnectedFaultAdapter(null)
+  await browser(async u=>clinicalUncertainBrowser({
+   u,adapter,signIn,clinical,mark,nonce:undefined,identity:undefined
+  }))
+ })
+ await run('controlled-late-response',async()=>{
+  const adapter=acceptedConnectedFaultAdapter(null)
+  await browser(async u=>controlledLateBrowser({
+   u,adapter,signIn,clinical,mark,identity:undefined
+  }))
+ })
+
 } catch {failed=true;console.error('FAIL: connected runner build/runtime error; no raw data logged')}
 finally{
  await report()
