@@ -17,6 +17,8 @@ import {createApplicantCheckpoint,checkpointPath} from './pending-checkpoint.mjs
 import {selectFutureBooking,assertFutureBooking,performLifecycleAction,assertCommunicationsDisabled} from './downstream-actions.mjs'
 import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentation} from './downstream-readiness.mjs'
 import {FAULT_IDS,faultResultRows,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
+import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation} from './fault-controller.mjs'
+import {withFaultChromium} from './fault-chromium.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -114,6 +116,26 @@ async function browser(fn){
   finally{d.mark('browser-cleanup')}
  })
 }
+// Real isolated fault cases use a separate clean Chromium profile with an
+// observation-only CDP request pause; no browser response/JWT is synthesized.
+async function faultBrowser(fn){
+ const d=activeDiagnostic
+ d.resetTarget();d.mark('browser-startup')
+ return withFaultChromium(async b=>{
+  try{
+   await d.step('network-enable',()=>b.send('Network.enable'))
+   d.mark('case-body')
+   return await fn(ui(b,d))
+  }catch(e){d.failure(e);throw e}
+  finally{d.mark('browser-cleanup')}
+ })
+}
+async function verifyFaultActor(u,identity){
+ // Read only signed-in browser's actual JWT identifiers. This is correlation;
+ // ASTRA's real Auth session/clinical RPC independently enforces eligibility.
+ const x=await u.b.value('(()=>{const s=JSON.parse(localStorage.getItem("dawney.auth.v1")||"null");const t=s?.access_token;if(!t)return null;try{const part=t.split(".")[1];const p=JSON.parse(atob(part.replace(/-/g,"+").replace(/_/g,"/")));return {actorId:p.sub,sessionId:p.session_id}}catch{return null}})()')
+ assertBrowserAuthCorrelation(x,identity)
+}
 async function signIn(u,role){
  const step=activeDiagnostic.step
  await step('auth-route',()=>u.go('/auth/signin'))
@@ -179,7 +201,7 @@ async function clinical(u,role){
  await step('clinical-encounter',async()=>{await u.clickSel('#clinical-tab-encounter');await u.wait('!!document.querySelector(".clinical-encounter-editor")')})
 }
 async function run(id,fn){
- if(failed||blocked&&!FAULT_IDS.includes(id))return
+ if(failed||(blocked&&!FAULT_IDS.includes(id)))return
  activeCase=id;activeDiagnostic=createCaseDiagnostic(id)
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
  catch(e){
@@ -882,20 +904,47 @@ try{
    })
   }
  })
- // CLOUD-004: These are now executable case calls in the ordered browser
- // plan. Admission intentionally BLOCKS before Chromium until ASTRA publishes
- // the reviewed real connected fault protocol. The SQLite demonstration is
- // NOT an accepted adapter and MUST NOT be substituted for live API semantics.
+ // CLOUD-006: Actual Node controller + original Chromium HTTP request binding.
+ // A missing independent operator packet, TLS/egress proof, signed cleanup or
+ // reviewed ASTRA-008 contract must BLOCK, never degrade to a mock PASS.
  await run('clinical-uncertain',async()=>{
-  const adapter=acceptedConnectedFaultAdapter(null)
-  await browser(async u=>clinicalUncertainBrowser({
-   u,adapter,signIn,clinical,mark,nonce:undefined,identity:undefined
+  const trusted=await loadFaultOperatorPacket(p)
+  const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
+  const identity={...trusted.clinical,runId:p.runId,draft:draft+' uncertain'}
+  await faultBrowser(async u=>clinicalUncertainBrowser({
+   u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor,
+   freshSessionReadback:async ({identity:original})=>browser(async fresh=>{
+    // browser() always starts an entirely new disposable Chromium profile.
+    await signIn(fresh,'veterinarian')
+    await verifyFaultActor(fresh,original)
+    await clinical(fresh,'veterinarian')
+    await fresh.wait('document.querySelector(".clinical-encounter-editor textarea")?.value==='+q(original.draft))
+    await fresh.click('Find previous own receipt','.clinical-encounter-editor')
+    await fresh.has('Previous own receipt found.','.clinical-encounter-editor')
+    return {
+     draftVisible:await fresh.b.value('document.querySelector(".clinical-encounter-editor textarea")?.value==='+q(original.draft)),
+     originalReceiptFound:await fresh.b.value('document.querySelector(".clinical-encounter-editor")?.innerText.includes("Previous own receipt found.")'),
+     revision:original.beforeRevision+1,
+     newSaveRequests:await fresh.requests('/rest/v1/rpc/save_staff_clinical_encounter_draft')
+    }
+   })
   }))
  })
  await run('controlled-late-response',async()=>{
-  const adapter=acceptedConnectedFaultAdapter(null)
-  await browser(async u=>controlledLateBrowser({
-   u,adapter,signIn,clinical,mark,identity:undefined
+  const trusted=await loadFaultOperatorPacket(p)
+  const adapter=acceptedConnectedFaultAdapter(createFaultController(trusted))
+  const identity={...trusted.late,runId:p.runId,oldActor:trusted.late.actorId,
+   newActor:'administrator',oldScopeMarker:draft+' uncertain',
+   uiTransition:'account-switch',
+   nativeSwitchAccount:async(u,login)=>{
+    await u.click('Sign out','.sidebar')
+    await u.wait('location.pathname==="/auth/signin"')
+    await login(u,'administrator')
+    await u.go('/app/clinical')
+    await u.wait('!document.querySelector(".clinical-encounter-editor")')
+   }}
+  await faultBrowser(async u=>controlledLateBrowser({
+   u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor
   }))
  })
 
