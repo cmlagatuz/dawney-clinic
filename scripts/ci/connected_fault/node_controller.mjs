@@ -1,8 +1,8 @@
 // ASTRA-008 private Node-only operator control interface.
 // Never import this into browser bundles. No credentials are delivered to DOM.
-import {readFileSync, statSync} from 'node:fs'
+import {readFileSync, statSync, lstatSync} from 'node:fs'
 import {createHmac, timingSafeEqual} from 'node:crypto'
-import {resolve} from 'node:path'
+import {resolve,dirname} from 'node:path'
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const SHA=/^[a-f0-9]{40}$/
@@ -15,8 +15,11 @@ const exact=(obj,keys)=>{
 }
 const privateRead=(path)=>{
  if(typeof path!=='string'||!path.startsWith('/')||resolve(path)!==path)fail('ABSOLUTE_PATH_REQUIRED')
- const meta=statSync(path,{throwIfNoEntry:false})
- if(!meta||!meta.isFile()||(meta.mode&0o077)!==0)fail('PRIVATE_FILE_REQUIRED')
+ const meta=lstatSync(path,{throwIfNoEntry:false})
+ const parent=statSync(dirname(path),{throwIfNoEntry:false})
+ if(!meta||meta.isSymbolicLink()||!meta.isFile()||(meta.mode&0o077)!==0||
+    !parent||!parent.isDirectory()||(parent.mode&0o077)!==0)
+   fail('PRIVATE_FILE_REQUIRED')
  return readFileSync(path)
 }
 const same=(a,b)=>{
