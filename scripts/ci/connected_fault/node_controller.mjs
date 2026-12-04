@@ -8,6 +8,9 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const SHA=/^[a-f0-9]{40}$/
 const RUN=/^[a-z0-9-]{8,32}$/
 const CONTROL=/^[a-f0-9]{32}$/
+const AUDIT_DECIMAL=/^[1-9][0-9]{0,18}$/
+export const isAuditReceiptId=value=>typeof value==='string'&&AUDIT_DECIMAL.test(value)&&
+ BigInt(value)<=9223372036854775807n
 const fail=(message)=>{throw Error('ASTRA008_BLOCKED:'+message)}
 const exact=(obj,keys)=>{
  if(!obj||Object.getPrototypeOf(obj)!==Object.prototype ||
@@ -119,7 +122,7 @@ export function createFaultController(packet,fetchImpl=fetch){
       r.actorId!==id.actorId||r.branchId!==id.branchId||
       r.appointmentId!==id.appointmentId||r.petId!==id.petId||
       r.revision!==id.beforeRevision+1||r.writeCount!==1||r.auditCount!==1||
-      r.persisted!==true||!UUID.test(r.receiptId))fail('RECEIPT_NOT_INDEPENDENT')
+      r.persisted!==true||!isAuditReceiptId(r.receiptId))fail('RECEIPT_NOT_INDEPENDENT')
    return r
   },
   async armHeldResponse(identity){
