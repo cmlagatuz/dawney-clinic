@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {FAULT_IDS,acceptedConnectedFaultAdapter,verifyClinicalReceipt,verifyStaleBoundary,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
+import {FAULT_IDS,acceptedConnectedFaultAdapter,verifyClinicalReceipt,verifyStaleBoundary,faultResultRows,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 
 const id=x=>x+'0000-0000-4000-8000-000000000000'.slice(x.length)
 const known='123e4567-e89b-42d3-a456-426614174000'
@@ -28,4 +28,51 @@ test('stale boundary requires real denial, cleared UI, no privileges and indepen
  assert.equal(verifyStaleBoundary(x,ctx),true)
  for(const key of Object.keys(x))assert.throws(()=>verifyStaleBoundary({...x,[key]:typeof x[key]==='boolean'?false:1},ctx))
  assert.throws(()=>verifyStaleBoundary(x,{...ctx,newActor:ctx.oldActor,newBranch:ctx.oldBranch}))
+})
+
+test('invalid adapter identity and missing mandatory transport methods are BLOCKED',()=>{
+ const methods=['armCommittedResponseLoss','verifyCommittedLoss','verifySingleClinicalWrite','armHeldResponse','beginHeldBrowserRead','awaitRealServerHold','transitionRealSession','releaseHeldResponse','verifyServerDenial','verifyCleanedControls']
+ const valid=Object.fromEntries(methods.map(name=>[name,()=>{}]))
+ const basic={approval:'ASTRA-006-CONNECTED-REVIEWED',evidenceClass:'real-isolated-connected-api',runtimeAttested:true,freshSessionCapable:true,...valid}
+ for(const key of ['approval','evidenceClass','runtimeAttested','freshSessionCapable']){
+  const value={...basic,[key]:key.endsWith('Capable')||key.endsWith('Attested')?false:'wrong'}
+  assert.throws(()=>acceptedConnectedFaultAdapter(value),e=>e.blocked===true,key)
+ }
+ for(const key of methods)assert.throws(()=>acceptedConnectedFaultAdapter({...basic,[key]:null}),e=>e.blocked===true,key)
+ // This type-only predicate is NOT evidence that a caller-provided adapter is independently trusted.
+})
+test('clinical receipt refuses wrong actor, branch, appointment, nonce and revision',()=>{
+ const a='123e4567-e89b-42d3-a456-426614174000',b='123e4567-e89b-42d3-a456-426614174001'
+ const expected={nonce:a,actorId:a,branchId:a,visitId:a,revision:3}
+ const receipt={requestId:a,actorId:a,branchId:a,appointmentId:a,revision:4,writeCount:1,auditCount:1,persisted:true}
+ assert.equal(verifyClinicalReceipt(receipt,expected),true)
+ for(const [key,value] of [['actorId',b],['branchId',b],['appointmentId',b],['requestId',b],['revision',5],['persisted',false],['writeCount',0],['writeCount',2],['auditCount',0],['auditCount',2]]){
+  assert.throws(()=>verifyClinicalReceipt({...receipt,[key]:value},expected),key)
+ }
+ assert.throws(()=>verifyClinicalReceipt(receipt,{...expected,branchId:'not-a-uuid'}))
+ assert.throws(()=>verifyClinicalReceipt({},expected),'missing independent receipt')
+})
+test('stale account/branch denial must not preserve old rows or any capability',()=>{
+ const a={oldActor:'actor-a',newActor:'actor-b',oldBranch:'branch-a',newBranch:'branch-b'}
+ const value={serverHeld:true,wasReleased:true,authorizationDenied:true,oldScopeRowsAfter:0,oldScopeActionsAfter:0,newScopeCorrect:true,privilegedWriteCountAfter:0,independentAuditConfirmed:true}
+ assert.equal(verifyStaleBoundary(value,a),true)
+ for(const [key,bad] of [['oldScopeRowsAfter',1],['oldScopeActionsAfter',1],['privilegedWriteCountAfter',1],['authorizationDenied',false],['serverHeld',false],['independentAuditConfirmed',false]]){
+  assert.throws(()=>verifyStaleBoundary({...value,[key]:bad},a),key)
+ }
+ assert.throws(()=>verifyStaleBoundary({},a),'missing independent denial receipt')
+})
+test('both mandatory IDs have explicit separate outcomes after BLOCKED or earlier FAIL',()=>{
+ const [a,b]=FAULT_IDS
+ assert.deepEqual(faultResultRows([{id:a,status:'BLOCKED'}]),[{id:a,status:'BLOCKED'},{id:b,status:'NOT_RUN'}])
+ assert.deepEqual(faultResultRows([{id:a,status:'BLOCKED'},{id:b,status:'BLOCKED'}]),[{id:a,status:'BLOCKED'},{id:b,status:'BLOCKED'}])
+ assert.deepEqual(faultResultRows([{id:'clinical',status:'FAIL'}]),[{id:a,status:'NOT_RUN'},{id:b,status:'NOT_RUN'}])
+ assert.throws(()=>faultResultRows([{id:a,status:'BLOCKED'},{id:a,status:'PASS_BROWSER'}]))
+})
+test('both browser scenarios refuse missing independent runtime before UI action',async()=>{
+ let actions=0
+ const u={click:()=>{actions++},b:{value:()=>{actions++}},fillExpr:()=>{actions++}}
+ const hooks={u,adapter:null,identity:{oldActor:'actor-a',newActor:'actor-b',oldScopeMarker:'Synthetic test',uiTransition:'branch-switch'},nonce:known,signIn:()=>{actions++},clinical:()=>{actions++},mark:()=>{actions++},freshSessionReadback:()=>{actions++}}
+ await assert.rejects(clinicalUncertainBrowser(hooks),e=>e.blocked===true)
+ await assert.rejects(controlledLateBrowser(hooks),e=>e.blocked===true)
+ assert.equal(actions,0)
 })
