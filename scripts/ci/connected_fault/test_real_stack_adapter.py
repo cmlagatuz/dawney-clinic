@@ -112,11 +112,12 @@ class RealAdapterContract(unittest.TestCase):
         self.assertEqual(self.bridge.receipt(c)["receiptId"],"9223372036854775807")
 
     def test_invalid_audit_ids_rejected_after_successful_rpc(self):
-        for value in ("0","-1","01",V,"9223372036854775808"):
+        for value,nonce in zip(("0","-1","01",V,"9223372036854775808"),
+                               (A,B,S,P,V)):
             with self.subTest(value=value):
                 self.pg.row={"writeCount":0,"auditCount":0,"revision":None,
                              "draftId":None,"receiptId":None}
-                identity=dict(IDENT,requestId=A if value in ("0","-1") else B if value=="01" else S if value==V else P)
+                identity=dict(IDENT,requestId=nonce)
                 raw=self.raw.replace(N.encode(),identity["requestId"].encode())
                 c=self.bridge.arm("postcommit-loss",identity,3)["controlId"]
                 original=self.http.request
