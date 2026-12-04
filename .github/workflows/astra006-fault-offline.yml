@@ -1,0 +1,42 @@
+name: ASTRA-006 disposable fault-control mechanics (offline only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/connected_fault/**'
+      - '.github/workflows/astra006-fault-offline.yml'
+      - 'docs/ASTRA006_FAULT_CONTROL_CONTRACT.md'
+permissions:
+  contents: read
+jobs:
+  fault-mechanics:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/006-isolated-fault-controls-20261204' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact frozen parent and restricted source boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git merge-base HEAD 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe)" = 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe
+          git diff --name-only 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe HEAD > "$RUNNER_TEMP/paths"
+          test -s "$RUNNER_TEMP/paths"
+          if grep -Ev '^(scripts/ci/connected_fault/[^/]+|docs/ASTRA006_FAULT_CONTROL_CONTRACT.md|.github/workflows/astra006-fault-offline.yml)$' "$RUNNER_TEMP/paths"; then
+            echo "Unauthorized source delta"; exit 1
+          fi
+          test "$(git rev-parse HEAD:web)" = f428a7451d99e57fad53eb772910e7cd9a5e0b49
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          test "$(git diff --name-only 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe HEAD -- web supabase/migrations scripts/ci/final_identity | wc -l)" -eq 0
+      - name: Compile and run truly committed local SQLite/HTTP fault regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m py_compile scripts/ci/connected_fault/fault_server.py scripts/ci/connected_fault/test_fault_server.py
+          python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v
+      - name: Historical mandatory TAP gate regression (unchanged)
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
