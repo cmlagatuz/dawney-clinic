@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           npm test | tee "$RUNNER_TEMP/astra005.tap"
-          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/astra004.tap"
+          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/astra005.tap"
       - name: Phase3 equivalent smoke syntax
         run: node --check tests/integration/smoke.mjs
       - name: Phase3 equivalent typecheck and Vite build
