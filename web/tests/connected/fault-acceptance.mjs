@@ -59,8 +59,9 @@ export function verifyStaleBoundary(receipt,{oldActor,oldBranch,newActor,newBran
  * Actual Chromium UI journey. ASTRA008 signed operator binding is loaded only
  * after independent runtime approval; an offline controller is NOT admission.
  */
-export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor}){
- const fault=acceptedConnectedFaultAdapter(adapter)
+export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identity,mark,freshSessionReadback,verifyBrowserActor,authorizeNonce}){
+ if(typeof authorizeNonce!=='function')throw blocked('independent signed-nonce binding absent')
+ let fault=null
  if(!identity||typeof freshSessionReadback!=='function'||typeof verifyBrowserActor!=='function'||
     typeof u?.b?.interceptOnce!=='function')throw blocked('no authenticated Chromium fault transport')
  await signIn(u,'veterinarian')
@@ -74,17 +75,23 @@ export async function clinicalUncertainBrowser({u,adapter,signIn,clinical,identi
     // Observed ORIGINAL browser-generated nonce. Pause before dispatch, arm once,
     // then continue unchanged. Never replace crypto.randomUUID or fake a response.
     const nonce=payload?.p_request_id
-    if(!uuid.test(nonce)||scoped.requestId!==nonce)throw blocked('original browser nonce differs from signed operator ticket')
+    if(!uuid.test(nonce)||scoped.requestId!==null)throw blocked('unsigned original browser nonce or replay')
     if(payload.p_branch!==scoped.branchId||payload.p_pet!==scoped.petId||
        payload.p_appointment!==scoped.appointmentId||
        payload.p_expected_revision!==scoped.beforeRevision)throw blocked('clinical request scope mismatch')
+    // Independent signer attests the exact original POST, then ASTRA verifies
+    // run, SHA, actor/session/pet/branch/visit, nonce, TLS and fresh session.
+    const signed=await authorizeNonce(adapter,payload)
+    if(signed?.requestId!==nonce)throw blocked('signed nonce not identical to original browser request')
+    scoped.requestId=nonce
+    fault=acceptedConnectedFaultAdapter(adapter)
     control=await fault.armCommittedResponseLoss(scoped,nonce)
    },
    ()=>u.click('Save encounter DRAFT','.clinical-encounter-editor'))
   await u.has('Save was not verified. Check the original request receipt; do not resubmit.','.clinical-encounter-editor')
   await u.has('Save locked — check receipt','.clinical-encounter-editor')
   mark('clinical-uncertain-ack-lost')
-  if(!control)throw blocked('real controller was not armed')
+  if(!control||!fault)throw blocked('real controller was not armed')
   await fault.verifyCommittedLoss(scoped,scoped.requestId)
   await u.click('Check original request receipt','.clinical-encounter-editor')
   await u.has('Exact original request committed.','.clinical-encounter-editor')
