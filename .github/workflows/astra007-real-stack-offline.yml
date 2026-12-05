@@ -1,0 +1,78 @@
+name: ASTRA-009 bigint audit and signed nonce two-stage offline qualification
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/connected_fault/**'
+      - '.github/workflows/astra007-real-stack-offline.yml'
+      - 'docs/ASTRA007_REAL_STACK_FAULT_HANDOFF.md'
+permissions:
+  contents: read
+jobs:
+  adapter-and-candidate-policy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/009-bigint-two-stage-20261204' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Candidate exact head / unchanged historical source
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(git merge-base HEAD 24f558917b21f2d93d219a75eeef2cf979d48568)" = 24f558917b21f2d93d219a75eeef2cf979d48568
+          test "$(git rev-parse HEAD:web)" = f428a7451d99e57fad53eb772910e7cd9a5e0b49
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          test -z "$(git diff --name-only 24f558917b21f2d93d219a75eeef2cf979d48568 HEAD -- web supabase/migrations scripts/release scripts/ci/final_identity)"
+          git diff --name-only 24f558917b21f2d93d219a75eeef2cf979d48568 HEAD > "$RUNNER_TEMP/changed"
+          test -s "$RUNNER_TEMP/changed"
+          if grep -Ev '^(scripts/ci/connected_fault/[^/]+|docs/ASTRA007_REAL_STACK_FAULT_HANDOFF.md|\.github/workflows/astra007-real-stack-offline\.yml)$' "$RUNNER_TEMP/changed"; then
+            echo "ASTRA008 unauthorized source delta"; exit 1
+          fi
+      - name: Real-stack adapter contract regressions (OFFLINE only)
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v
+      - name: Signed Node-only controller and independent disposition regressions
+        run: node --test scripts/ci/connected_fault/node_controller.test.mjs
+      - name: Preserve original historical 13 test release safeguard
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Candidate 342-name policy is separately pinned (NOT historical replacement)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../scripts/release/mandatory-test-gate.mjs frontend 342 | tee "$RUNNER_TEMP/astra007-current.tap"
+          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/astra007-current.tap"
+          node --check tests/integration/smoke.mjs
+          npm run build
+          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' dist; then exit 1; fi
+      - name: Historical 314 qualification stays frozen in its own PR140 tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          historical="$RUNNER_TEMP/astra007-historical-314"
+          git worktree add --detach "$historical" 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+          trap 'git worktree remove --force "$historical"' EXIT
+          cd "$historical/web"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../scripts/release/mandatory-test-gate.mjs frontend 314
+      - name: CLOUD-006 focused 13+4 contract suites (separate frozen sibling)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cloud="$RUNNER_TEMP/astra008-cloud-005"
+          git worktree add --detach "$cloud" cee44c485502e385a4d7dc9c76b2a52b119757f7
+          trap 'git worktree remove --force "$cloud"' EXIT
+          node --test "$cloud/web/tests/connected/fault-acceptance.test.mjs" "$cloud/web/tests/connected/fault-controller.test.mjs"
