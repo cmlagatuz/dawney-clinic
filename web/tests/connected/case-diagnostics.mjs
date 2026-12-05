@@ -290,6 +290,18 @@ const specific={
   "new-password-signin": "auth",
   "recovered-owner-isolation": "denial"
  },
+ "clinical-uncertain": {
+  "clinical-uncertain-submit":"write",
+  "clinical-uncertain-ack-lost":"network",
+  "clinical-uncertain-receipt":"backend-read",
+  "clinical-uncertain-fresh-session":"backend-read"
+ },
+ "controlled-late-response": {
+  "late-response-request":"backend-read",
+  "late-response-context-change":"auth",
+  "late-response-stale-ui-clear":"denial",
+  "late-response-denied":"denial"
+ },
  "additional-lifecycle": {
   "lifecycle-fixture-required": "assertion",
   "lifecycle-check-in-before": "backend-read",
