@@ -42,7 +42,7 @@ Each row records the **unchanged Git blob SHA and file mode** read from its appr
 
 ### Separate integration-only files (NOT approved source replacements)
 
-- `.github/workflows/astra009-unified-offline.yml`: additive offline-only draft PR workflow; pins all 20 blob identities and unchanged 23 migrations/application, runs native current-source 29-case CLOUD focused suite, ASTRA Python/Node, historical guards, frozen and current frontend qualification. It does **not** run `web/tests/connected/run.mjs`.
+- `.github/workflows/astra009-unified-offline.yml`: additive offline-only draft PR workflow; pins all 20 blob identities and unchanged 23 migrations/application, runs native current-source 29-case CLOUD focused suite, ASTRA Python/Node, historical guards, frozen and current frontend qualification. It does **not** run `web/tests/connected/run.mjs`. Its second independent CI job runs offline recovery tests plus an actual **disposable** PostgreSQL 17 encrypted dump/restore rehearsal and RC2 operator preflight, with frozen 23 migration and application source identity checks.
 - `docs/ASTRA009_UNIFIED_IMPORT_LEDGER.md`: this record of source identity, test classification and operator prerequisites.
 
 These two paths are separately authored by ASTRA for combined integration only and are excluded from the 20-path approved import ledger. The CI checks there are **exactly 22 changed paths** from PR176 and refuses all extra deltas.
@@ -58,7 +58,7 @@ The imported `web/tests/connected/run.mjs` retains the **26 existing `await run(
 - Historical mandatory TAP guard: **13** regression cases unchanged.
 - Python adapter fixtures: expected **62**, Node signed operator/controller: expected **14**, CLOUD native focus: expected **29**, independently reported from actual exact-head Actions logs.
 - The prior CLOUD standalone PR184 static failure expecting 314 names on a 342-test current tree is **not bypassed or rewritten**. It remains an applicable historical-static failure under its own invocation context; the combined gate explicitly retains both separately immutable expected counts and cannot call that failure PASS. Any additional named historical Phase3/isolated workflows must be evaluated according to actual path/branch applicability; skipped, filtered or missing workflows are not PASS.
-- PostgreSQL 17 / recovery: inspect actual applicable Actions and any skipped/blocked local-stack workflow separately. The new workflow does **not** connect to PG17, GoTrue, PostgREST, Storage, hosted services, Chromium or real Auth. Any PG/recovery workflows not run on the combined exact head must be marked NOT RUN, with historical evidence separately labeled.
+- PostgreSQL 17 / recovery: inspect actual applicable Actions and any skipped/blocked local-stack workflow separately. The new workflow includes a separately supervised **synthetic-only PostgreSQL 17** encrypted backup/restore rehearsal using a disposable GitHub Actions service, without running the clinical connected scenarios or accessing hosted databases. This does **not** apply/qualify all 23 migrations on a live GoTrue/PostgREST/Storage stack. All other PG17 and named recovery workflows not executed on this exact head remain NOT RUN, with historical evidence separately labeled.
 
 ### Operator handoff and hard STOP
 
