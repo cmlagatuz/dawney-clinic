@@ -124,3 +124,45 @@ jobs:
           cd "$historical/web"
           npm ci --ignore-scripts --no-audit --no-fund
           node ../scripts/release/mandatory-test-gate.mjs frontend 314
+
+  synthetic-pg17-recovery:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/009-unified-rc-20261205' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dawney-ci-only
+          POSTGRES_DB: clinic_source
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d clinic_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact head, immutable 23 migrations, no clinical app changes
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(find supabase/migrations -maxdepth 1 -name '*.sql' | wc -l)" -eq 23
+          git diff --quiet 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe HEAD -- supabase/migrations web/src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing offline recovery/mock protections
+        run: node --test scripts/recovery/tests/*.test.mjs
+      - name: Actual disposable PostgreSQL17 encrypted backup and restore rehearsal
+        run: bash scripts/recovery/tests/isolated-restore.sh
+      - name: RC2 operator preflight offline tests (no hosted target)
+        run: python3 -B scripts/release/rc2_operator_preflight_test.py
