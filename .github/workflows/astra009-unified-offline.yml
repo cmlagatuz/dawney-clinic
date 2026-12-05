@@ -1,0 +1,126 @@
+name: ASTRA-009 unified RC offline qualification (never connected)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/connected_fault/**'
+      - 'web/tests/connected/**'
+      - '.github/workflows/astra009-unified-offline.yml'
+      - 'docs/ASTRA009_UNIFIED_IMPORT_LEDGER.md'
+permissions:
+  contents: read
+jobs:
+  offline-unified-source:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai/astra/009-unified-rc-20261205' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact frozen source, 20 imported blobs and no unauthorized delta
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          frozen=138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe
+          test "$(git merge-base "$frozen" HEAD)" = "$frozen"
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          git diff --quiet "$frozen" HEAD -- supabase/migrations web/src web/index.html web/package.json web/package-lock.json scripts/release scripts/ci/final_identity
+          cat > "$RUNNER_TEMP/approved" <<'BLOBS'
+          .github/workflows/astra006-fault-offline.yml 100644 dcf0e5c5e105dedc54994c20c78a64ed0cc37050
+          .github/workflows/astra007-real-stack-offline.yml 100644 3b11df96131decc58b12f31768f0d410175be479
+          docs/ASTRA006_FAULT_CONTROL_CONTRACT.md 100644 4f868c52bb6dabb0c66cabe27054970fb3d5f26c
+          docs/ASTRA007_REAL_STACK_FAULT_HANDOFF.md 100644 379cb53fe9c67aa81e3652baad3b5eb414072ea2
+          scripts/ci/connected_fault/fault_server.py 100644 71cfc2c56b6579e3aa534d6c254a96e71d29d044
+          scripts/ci/connected_fault/node_controller.mjs 100644 6fb09822a53c02cfe190cee6e48c390b599f62bd
+          scripts/ci/connected_fault/node_controller.test.mjs 100644 70028d840aceca6cad2c9a14d9218628726aca0d
+          scripts/ci/connected_fault/real_stack_adapter.py 100644 d0232b8c49ef9f97656f8721242b276db973f696
+          scripts/ci/connected_fault/test_fault_server.py 100644 a41a5172957a77d4428d9c2c1d36e0e5e5ef10eb
+          scripts/ci/connected_fault/test_real_stack_adapter.py 100644 0feef59c2c43841814180609a76c1fb2de6ca06c
+          web/tests/connected/README.md 100644 a151f7116722e14b9b52c2b7db6469d595502c57
+          web/tests/connected/case-diagnostics.mjs 100644 36201c3301028ebc5f0606800bb2f490d22236d7
+          web/tests/connected/fault-acceptance.mjs 100644 c566c85bb062c7caa1dde39d261453c095ab4cd3
+          web/tests/connected/fault-acceptance.test.mjs 100644 856ff840befbcfc0bf77d5453a2f27418a520e15
+          web/tests/connected/fault-chromium.mjs 100644 2cc550af4615938167531e67d3c9853ec5cb9024
+          web/tests/connected/fault-controller.mjs 100644 294a45f0c890d0b3f89ac76ea2bcfe1d99fa352e
+          web/tests/connected/fault-controller.test.mjs 100644 46371e61fc6dc98f88e9107004bae145b6ecc2b8
+          web/tests/connected/receipt-id.mjs 100644 060c9b4f67bf132f8489b2c698a4823ffd756f13
+          web/tests/connected/receipt-id.test.mjs 100644 ba14a5f9451bb8a6b25270bd5e53559d207b5c64
+          web/tests/connected/run.mjs 100644 81f61ee82e2ec0c0972bdd1a7813bb49446fa00b
+          BLOBS
+          test "$(wc -l < "$RUNNER_TEMP/approved")" -eq 20
+          while read -r path mode blob; do
+            test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = "$mode"
+            test "$(git rev-parse "HEAD:$path")" = "$blob"
+          done < "$RUNNER_TEMP/approved"
+          git diff --name-only "$frozen" HEAD | sort > "$RUNNER_TEMP/actual"
+          { awk '{print $1}' "$RUNNER_TEMP/approved"; printf '%s\n' '.github/workflows/astra009-unified-offline.yml' 'docs/ASTRA009_UNIFIED_IMPORT_LEDGER.md'; } | sort > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Verify original connected scenario ordering, 28 unique result IDs, fail-closed classification
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe:web/tests/connected/run.mjs > "$RUNNER_TEMP/frozen-connected.mjs"
+          FROZEN_RUNNER="$RUNNER_TEMP/frozen-connected.mjs" node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs'
+          import assert from 'node:assert/strict'
+          const old=readFileSync(process.env.FROZEN_RUNNER,'utf8')
+          const current=readFileSync('web/tests/connected/run.mjs','utf8')
+          const calls=s=>[...s.matchAll(/await run\(['"]([^'"]+)['"]/g)].map(x=>x[1])
+          const before=calls(old),after=calls(current)
+          assert.equal(before.length,26)
+          assert.equal(after.length,28)
+          assert.deepEqual(after.filter(x=>!['clinical-uncertain','controlled-late-response'].includes(x)),before)
+          assert.deepEqual(after.slice(-2),['clinical-uncertain','controlled-late-response'])
+          const result=current.match(/const cases=\[([^\]]+)\]/)
+          assert.ok(result,'missing results manifest')
+          const ids=[...result[1].matchAll(/'([^']+)'/g)].map(x=>x[1])
+          assert.equal(ids.length,28)
+          assert.equal(new Set(ids).size,28)
+          assert.ok(ids.includes('clinical-uncertain')&&ids.includes('controlled-late-response'))
+          assert.match(current,/process\.exitCode=failed\?1:2/)
+          console.log('PASS: frozen 26 calls ordered; appended two; 28 unique IDs; fail-closed exit')
+          JS
+      - name: Python original fault mechanics + real-stack adapter OFFLINE regression
+        run: python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: ASTRA signed Node controller native regression
+        run: node --test scripts/ci/connected_fault/node_controller.test.mjs
+      - name: CLOUD all three focused suites NATIVE Node (no V8 shims)
+        run: node --test web/tests/connected/fault-acceptance.test.mjs web/tests/connected/fault-controller.test.mjs web/tests/connected/receipt-id.test.mjs
+      - name: Syntax checks (no connected runner execution)
+        run: |
+          set -euo pipefail
+          node --check scripts/ci/connected_fault/node_controller.mjs
+          for f in web/tests/connected/{run,fault-acceptance,fault-controller,fault-chromium,receipt-id}.mjs; do node --check "$f"; done
+      - name: Historical mandatory guard self-regression — never repin 314 to 342
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
+      - name: Current candidate 342 names, build, smoke, credential markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../scripts/release/mandatory-test-gate.mjs frontend 342 | tee "$RUNNER_TEMP/combined-current.tap"
+          python3 -B ../scripts/ci/seventh_isolated/check.py names < "$RUNNER_TEMP/combined-current.tap"
+          node --check tests/integration/smoke.mjs
+          npm run build
+          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' dist; then exit 1; fi
+      - name: Separate frozen historical PR140 314 qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          historical="$RUNNER_TEMP/combined-historical-314"
+          git worktree add --detach "$historical" 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+          trap 'git worktree remove --force "$historical"' EXIT
+          cd "$historical/web"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../scripts/release/mandatory-test-gate.mjs frontend 314
