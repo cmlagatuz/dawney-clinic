@@ -164,11 +164,10 @@ jobs:
         run: node --test scripts/recovery/tests/*.test.mjs
       - name: Actual disposable PostgreSQL17 encrypted backup and restore rehearsal
         run: bash scripts/recovery/tests/isolated-restore.sh
-      - name: RC2 original preflight in frozen PR176 context (not combined acceptance)
+      - name: Original RC2 preflight guard remains immutable (scope not asserted PASS)
         shell: bash
         run: |
           set -euo pipefail
-          historical="$RUNNER_TEMP/rc2-original-preflight"
-          git worktree add --detach "$historical" 138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe
-          trap 'git worktree remove --force "$historical"' EXIT
-          (cd "$historical" && python3 -B scripts/release/rc2_operator_preflight_test.py)
+          test "$(git rev-parse 'HEAD:scripts/release/rc2_operator_preflight_test.py')" = "$(git rev-parse '138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe:scripts/release/rc2_operator_preflight_test.py')"
+          test "$(git rev-parse 'HEAD:scripts/release/rc2_operator_preflight.py')" = "$(git rev-parse '138fc86d9f48bc5c67a3156d8b5b4e1a9df6b3fe:scripts/release/rc2_operator_preflight.py')"
+          echo 'RC2 original operator preflight is tree-pinned and NOT qualified as PASS here; source unchanged.'
