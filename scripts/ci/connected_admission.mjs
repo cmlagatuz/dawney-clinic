@@ -117,7 +117,7 @@ export function validateIndependentObservations(o,expected,now=Date.now()){
  return {independentMeasurementsStructured:true,liveMeasurementsVerifiedHere:false}
 }
 
-export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints){
+export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,approvedEnvironmentId){
  exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey','observations'])
  exact(fingerprints,['review','runtime','operator'])
  need(new Set(Object.values(fingerprints)).size===3,'INDEPENDENT_SIGNERS_REQUIRED')
@@ -129,11 +129,40 @@ export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints){
  const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),webTree:packet.webTree,runId:packet.runId}
  const source=verifySourceForAdmission(root,expected.sha,expected.tree,packet)
  const proof=validateAdmission(evidence,expected)
+ need(evidence.runtime.environmentId===approvedEnvironmentId,'UNAPPROVED_RUNTIME_ENVIRONMENT')
  const rawObservations=privateRead(root,paths.observations)
  need(createHash('sha256').update(rawObservations).digest('hex')===evidence.runtime.observationDigest,'RUNTIME_OBSERVATION_DIGEST_MISMATCH')
  validateIndependentObservations(parseCanonical(rawObservations),{...expected,environmentId:evidence.runtime.environmentId})
  return {...proof,...source,admissionBinding:'signed-scope-only',physicalRuntimeVerified:false}
 }
+export function validateExternalTrustRoot(trust,expected,now=Date.now()){
+ exact(trust,['kind','candidateSha','candidateTree','runId','environmentId',
+  'sourceKeyFp','runtimeKeyFp','operatorKeyFp','expiresAt'])
+ need(trust.kind==='ASTRA011-EXTERNAL-TRUST-v1'&&trust.candidateSha===expected.sha&&
+  trust.candidateTree===expected.tree&&trust.runId===expected.runId&&
+  /^[a-z0-9-]{8,64}$/.test(trust.environmentId),'EXTERNAL_TRUST_SCOPE_MISMATCH')
+ need(Number.isSafeInteger(trust.expiresAt)&&trust.expiresAt>now&&
+  trust.expiresAt-now<=86400000,'EXTERNAL_TRUST_EXPIRED')
+ const pins=[trust.sourceKeyFp,trust.runtimeKeyFp,trust.operatorKeyFp]
+ need(pins.every(x=>FP.test(x))&&new Set(pins).size===3,'EXTERNAL_TRUST_SIGNERS_INVALID')
+ return {review:trust.sourceKeyFp,runtime:trust.runtimeKeyFp,operator:trust.operatorKeyFp,
+  environmentId:trust.environmentId}
+}
+export function loadExternallyInstalledTrust(root,path,expected){
+ need(typeof process.getuid==='function'&&process.getuid()!==0,'RUNNER_MUST_BE_NONROOT')
+ need(typeof path==='string'&&isAbsolute(path),'EXTERNAL_TRUST_ROOT_REQUIRED')
+ let real
+ try{real=realpathSync(path)}catch{fail('EXTERNAL_TRUST_ROOT_UNAVAILABLE')}
+ const rel=relative(realpathSync(root),real)
+ need(real===path&&(rel.startsWith('..'+sep)||isAbsolute(rel)),
+  'EXTERNAL_TRUST_ROOT_MUST_BE_OUTSIDE_CHECKOUT')
+ const st=lstatSync(real),parent=statSync(dirname(real))
+ need(st.isFile()&&!st.isSymbolicLink()&&st.uid===0&&(st.mode&0o222)===0&&
+  parent.isDirectory()&&parent.uid===0&&(parent.mode&0o022)===0,
+  'EXTERNAL_TRUST_ROOT_NOT_OS_PROTECTED')
+ return validateExternalTrustRoot(parseCanonical(readFileSync(real,'utf8')),expected)
+}
+
 export function requireConnectedAdmission(root,packet){
  const loc={
   review:process.env.DAWNEY_ADMISSION_SOURCE_PACKET,
@@ -144,13 +173,13 @@ export function requireConnectedAdmission(root,packet){
   operatorKey:process.env.DAWNEY_ADMISSION_OPERATOR_KEY,
   observations:process.env.DAWNEY_ADMISSION_OBSERVATIONS
  }
- const pins={
-  review:process.env.DAWNEY_TRUSTED_SOURCE_SPKI_SHA256,
-  runtime:process.env.DAWNEY_TRUSTED_RUNTIME_SPKI_SHA256,
-  operator:process.env.DAWNEY_TRUSTED_OPERATOR_SPKI_SHA256
- }
- const evidence=verifyAdmissionFromPrivateFiles(root,packet,loc,pins)
- // Never attempt a browser merely on signed assertions. The separately
- // provisioned runtime guard's real Auth/Data API probes run AFTER this.
- return evidence
+ const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),
+  runId:packet.runId}
+ // Trust enrollment is done by a *different root operator* on a non-root
+ // disposable runner. Environment variables cannot enroll or replace keys.
+ const trust=loadExternallyInstalledTrust(root,process.env.DAWNEY_ADMISSION_TRUST_ROOT,expected)
+ const proof=verifyAdmissionFromPrivateFiles(root,packet,loc,{
+  review:trust.review,runtime:trust.runtime,operator:trust.operator
+ },trust.environmentId)
+ return proof
 }
