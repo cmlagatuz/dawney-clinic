@@ -1,0 +1,257 @@
+name: ASTRA-012 B2 authoritative combined offline qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra012-b2-combined-offline.yml'
+      - 'docs/ASTRA012_B2_*'
+      - 'scripts/ci/b2_candidate_qualification*'
+      - 'scripts/ci/connected_admission*'
+      - 'scripts/ci/admission_security*'
+      - 'scripts/ci/qualification_collector*'
+      - 'web/tests/connected/**'
+      - 'docs/AI_HANDOFF.md'
+permissions:
+  contents: read
+jobs:
+  candidate-source-and-native:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/012-b2-authoritative-combined-20261206' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITE_SUPABASE_URL: https://lgimhirgvresvbsdugac.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_pull_request_dummy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Freeze exact B1 parent and independently approved CLOUD source
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'c0282096ef1fd687a7344b562eba4ab7375cfbf3^{tree}')" = 407769afe048f5621d47bb72142e7d15e22ab016
+          test "$(git merge-base c0282096ef1fd687a7344b562eba4ab7375cfbf3 HEAD)" = c0282096ef1fd687a7344b562eba4ab7375cfbf3
+          git fetch --no-tags origin refs/pull/187/head
+          test "$(git rev-parse FETCH_HEAD)" = b12d20ad9bdf22b974ee66a3d73ebc8bb3ae4c4c
+          test "$(git rev-parse 'FETCH_HEAD^{tree}')" = 53d64450f6681c4016fe34c5e78929e2c717f2b2
+          for file in web/tests/connected/{README.md,held-cleanup.mjs,held-cleanup.test.mjs,run.mjs}; do
+            test "$(git ls-tree HEAD -- "$file")" = "$(git ls-tree FETCH_HEAD -- "$file")"
+          done
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          test "$(git ls-tree -r HEAD supabase/migrations)" = "$(git ls-tree -r c0282096ef1fd687a7344b562eba4ab7375cfbf3 supabase/migrations)"
+          git diff --quiet c0282096ef1fd687a7344b562eba4ab7375cfbf3 HEAD -- web/src web/index.html web/package.json web/package-lock.json scripts/release scripts/recovery scripts/ci/connected_fault supabase/migrations
+          git diff --name-status c0282096ef1fd687a7344b562eba4ab7375cfbf3 HEAD
+          while IFS=$'\t' read -r path mode blob approved; do
+            if [[ "$path" == path ]]; then continue; fi
+            test "$mode" = 100644
+            test "$approved" = b12d20ad9bdf22b974ee66a3d73ebc8bb3ae4c4c
+            test "$(git rev-parse "HEAD:$path")" = "$blob"
+            test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = "$mode"
+          done < docs/ASTRA012_B2_IMPORT_BLOBS.tsv
+          node scripts/ci/b2_candidate_qualification.mjs source "$HEAD_SHA" "$(git rev-parse 'HEAD^{tree}')"
+      - name: B2 exact source, four-blob adversarial and historical preservation regressions
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/b2_candidate_qualification.test.mjs | tee "$RUNNER_TEMP/b2-source.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/b2-source.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/b2-source.tap"
+      - name: B1 full ASTRA-011 admission40 security regression
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/connected_admission.test.mjs | tee "$RUNNER_TEMP/admission40.tap"
+          grep -Fx '# tests 40' "$RUNNER_TEMP/admission40.tap"
+          grep -Fx '# pass 40' "$RUNNER_TEMP/admission40.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/admission40.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/admission40.tap"
+      - name: B1 security Node10 independent trust/custody/collector negatives
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/admission_security.test.mjs | tee "$RUNNER_TEMP/b1-node10.tap"
+          grep -Fx '# tests 10' "$RUNNER_TEMP/b1-node10.tap"
+          grep -Fx '# pass 10' "$RUNNER_TEMP/b1-node10.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/b1-node10.tap"
+      - name: Privileged reservation Python10 simulated races and unknown-outcome denial
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/privileged_reservation_service_test.py 2>&1 | tee "$RUNNER_TEMP/b1-reservation10.log"
+          grep -E '^Ran 10 tests in [0-9.]+s$' "$RUNNER_TEMP/b1-reservation10.log"
+          grep -Fx 'OK' "$RUNNER_TEMP/b1-reservation10.log"
+      - name: Independent GitHub collector Python6 simulated transport/custody negatives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/qualification_collector_test.py 2>&1 | tee "$RUNNER_TEMP/b1-collector6.log"
+          grep -E '^Ran 6 tests in [0-9.]+s$' "$RUNNER_TEMP/b1-collector6.log"
+          grep -Fx 'OK' "$RUNNER_TEMP/b1-collector6.log"
+      - name: Original ASTRA-010 immutable qualification31 negative suite
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/candidate_qualification.test.mjs | tee "$RUNNER_TEMP/qualification31.tap"
+          grep -Fx '# tests 31' "$RUNNER_TEMP/qualification31.tap"
+          grep -Fx '# pass 31' "$RUNNER_TEMP/qualification31.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/qualification31.tap"
+      - name: Python real-adapter62 and fault mechanics only (no connected stack)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/python62.log"
+          grep -E '^Ran 62 tests in [0-9.]+s$' "$RUNNER_TEMP/python62.log"
+          grep -Fx 'OK' "$RUNNER_TEMP/python62.log"
+      - name: ASTRA signed Node controller14 real native unit coverage
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/connected_fault/node_controller.test.mjs | tee "$RUNNER_TEMP/controller14.tap"
+          grep -Fx '# tests 14' "$RUNNER_TEMP/controller14.tap"
+          grep -Fx '# pass 14' "$RUNNER_TEMP/controller14.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/controller14.tap"
+      - name: CLOUD combined native37 including eight signed held-cleanup failure journeys
+        run: |
+          set -euo pipefail
+          node --test web/tests/connected/fault-acceptance.test.mjs web/tests/connected/fault-controller.test.mjs web/tests/connected/receipt-id.test.mjs web/tests/connected/held-cleanup.test.mjs | tee "$RUNNER_TEMP/cloud37.tap"
+          grep -Fx '# tests 37' "$RUNNER_TEMP/cloud37.tap"
+          grep -Fx '# pass 37' "$RUNNER_TEMP/cloud37.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/cloud37.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/cloud37.tap"
+      - name: Current candidate diagnostic28 (runner read only, no actual journeys)
+        run: |
+          set -euo pipefail
+          node --test web/tests/connected/runtime-guard-current-diagnostic.test.mjs | tee "$RUNNER_TEMP/current28.tap"
+          grep -Fx '# tests 28' "$RUNNER_TEMP/current28.tap"
+          grep -Fx '# pass 28' "$RUNNER_TEMP/current28.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/current28.tap"
+      - name: Original unchanged mandatory gate13 negative regression
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
+      - name: Current342 and release9 mandatory exact TAP, static build and credential scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd ..
+          node scripts/release/mandatory-test-gate.mjs all 342 9 | tee "$RUNNER_TEMP/current342-release9.tap"
+          grep -F 'PASS: frontend exact 342/342' "$RUNNER_TEMP/current342-release9.tap"
+          grep -F 'PASS: release exact 9/9' "$RUNNER_TEMP/current342-release9.tap"
+          node --check web/tests/connected/run.mjs
+          node --check web/tests/connected/held-cleanup.mjs
+          node --check scripts/ci/b2_candidate_qualification.mjs
+          node --check scripts/ci/connected_admission.mjs
+          node --check scripts/ci/admission_security.mjs
+          node --check web/tests/integration/smoke.mjs
+          (cd web && npm run build)
+          node scripts/release/verify-static.mjs web/dist
+          test -s web/dist/index.html
+          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' web/dist; then
+            echo 'BLOCKED: privileged credential marker in published frontend'
+            exit 1
+          fi
+      - name: Frozen PR140 historical frontend314 actual immutable detached context
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen="$RUNNER_TEMP/astra012-b2-historical314"
+          git worktree add --detach "$frozen" 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+          trap 'git worktree remove --force "$frozen"' EXIT
+          test "$(git -C "$frozen" rev-parse HEAD)" = 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+          test "$(git -C "$frozen" rev-parse 'HEAD^{tree}')" = 672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7
+          (cd "$frozen/web" && npm ci --ignore-scripts --no-audit --no-fund)
+          (cd "$frozen" && node scripts/release/mandatory-test-gate.mjs frontend 314) | tee "$RUNNER_TEMP/frozen314.tap"
+          grep -F 'PASS: frontend exact 314/314' "$RUNNER_TEMP/frozen314.tap"
+      - name: Frozen original 26-case diagnostic39 exact historical context
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen="$RUNNER_TEMP/astra012-b2-diagnostic26"
+          git worktree add --detach "$frozen" b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7
+          trap 'git worktree remove --force "$frozen"' EXIT
+          test "$(git -C "$frozen" rev-parse 'HEAD^{tree}')" = d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f
+          (cd "$frozen" && node --test web/tests/connected/runtime-guard.test.mjs) | tee "$RUNNER_TEMP/frozen39.tap"
+          grep -Fx '# tests 39' "$RUNNER_TEMP/frozen39.tap"
+          grep -Fx '# pass 39' "$RUNNER_TEMP/frozen39.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/frozen39.tap"
+      - name: Preserve explicit mixed 38-of-39 FAIL (not qualified as passing original suite)
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          node --test web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/mixed-historical-failure.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mixed-historical-failure.log"
+          test "$rc" -ne 0
+          grep -Fx '# tests 39' "$RUNNER_TEMP/mixed-historical-failure.log"
+          grep -Fx '# pass 38' "$RUNNER_TEMP/mixed-historical-failure.log"
+          grep -Fx '# fail 1' "$RUNNER_TEMP/mixed-historical-failure.log"
+          grep -E '^not ok 33 - all callable scenarios have closed diagnostic stages and reject foreign stages$' "$RUNNER_TEMP/mixed-historical-failure.log"
+          grep -F '28 !== 26' "$RUNNER_TEMP/mixed-historical-failure.log"
+          echo 'HISTORICAL MIXED CONTEXT: genuine 38/39 FAIL, not PASS or waiver.'
+      - name: No connected admission, approval, hosted work or historical guard repin
+        run: |
+          echo 'All suite measurements are source/offline/synthetic; exact job IDs remain authoritative.'
+          echo 'No independently signed owner/collector/run packet or privileged isolated host.'
+          echo 'No PG17+GoTrue+PostgREST+Storage+Mailpit connected stack or clinical journey launched.'
+          echo 'Original phase3-release.yml 314-on-current342 remains an unmodified historical refusal.'
+          echo 'Seventh HOLD. Clinical NO-GO. No master merge/deploy.'
+
+  disposable-pg17-encrypted-recovery:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/012-b2-authoritative-combined-20261206' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dawney-ci-only
+          POSTGRES_DB: clinic_source
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d clinic_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact tree and 23 historically preserved migrations before recovery
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git ls-tree -r HEAD supabase/migrations)" = "$(git ls-tree -r c0282096ef1fd687a7344b562eba4ab7375cfbf3 supabase/migrations)"
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          git diff --quiet c0282096ef1fd687a7344b562eba4ab7375cfbf3 HEAD -- web/src scripts/recovery supabase/migrations
+      - name: Eight original recovery negative/positive Node guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/recovery/tests/*.test.mjs | tee "$RUNNER_TEMP/recovery8.tap"
+          grep -Fx '# tests 8' "$RUNNER_TEMP/recovery8.tap"
+          grep -Fx '# pass 8' "$RUNNER_TEMP/recovery8.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/recovery8.tap"
+      - name: Actual disposable PostgreSQL17 encrypted archive and isolated restore/tamper rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/recovery/tests/isolated-restore.sh
+      - name: Explicit boundary
+        run: |
+          echo 'Disposable synthetic local PostgreSQL17 recovery only. No connected GoTrue/Storage, hosted Supabase or clinical patient data.'
+          echo 'No provider backups, no live signing, no deployment and no clinical GO.'
