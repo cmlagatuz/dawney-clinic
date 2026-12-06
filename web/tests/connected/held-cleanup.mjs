@@ -26,7 +26,16 @@ export async function runHeldWithSignedCleanup({journey,verifyCleanup,identity})
   // ALWAYS attempt independent signed cleanup verification on eligible paths,
   // including a failed browser assertion or a failed session transition.
   try {
-    await verifyCleanup(identity)
+    const proof=await verifyCleanup(identity)
+    if(proof?.kind!=='fixture-disposition'||
+       proof.requestId!==identity.requestId||
+       proof.actorId!==identity.actorId||proof.sessionId!==identity.sessionId||
+       proof.branchId!==identity.branchId||
+       proof.appointmentId!==identity.appointmentId||
+       proof.runId!==identity.runId||
+       proof.gatewayStopped!==true||proof.operatorVerified!==true||
+       !['dbResidual','authResidual','storageResidual','mailpitResidual','profilesResidual']
+         .every(k=>proof[k]===0))throw blocked()
   } catch(error) {
     cleanupError=error
   }
