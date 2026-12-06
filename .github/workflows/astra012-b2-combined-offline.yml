@@ -17,9 +17,6 @@ jobs:
     if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/012-b2-authoritative-combined-20261206' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      VITE_SUPABASE_URL: https://lgimhirgvresvbsdugac.supabase.co
-      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_pull_request_dummy
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,6 +130,9 @@ jobs:
         run: node scripts/release/mandatory-test-gate.mjs regression 13
       - name: Current342 and release9 mandatory exact TAP, static build and credential scan
         shell: bash
+        env:
+          VITE_SUPABASE_URL: https://lgimhirgvresvbsdugac.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_pull_request_dummy
         run: |
           set -euo pipefail
           cd web
