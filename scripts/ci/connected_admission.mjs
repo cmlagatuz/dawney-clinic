@@ -4,6 +4,7 @@ import {readFileSync,realpathSync,lstatSync,statSync,openSync,writeSync,fsyncSyn
 import {resolve,relative,isAbsolute,dirname,sep} from 'node:path'
 import {createHash,createPublicKey,verify} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
+import {readAnchoredFile,verifyRootManagedSocket,assertSocketUnchanged,digest,validateQualificationTrust,validateCollectorAttestation,validateAuthenticatedQualification,parseCanonicalEvidence} from './admission_security.mjs'
 
 export const FROZEN='c352ede2ad6e0d829f257cf1474aef504eebb963'
 export const FROZEN_TREE='416c539a11bdfb1ba7a905e32b867740e4aecb2f'
@@ -13,7 +14,18 @@ export const ADMISSION_FILES=Object.freeze([
  'docs/ASTRA011_RUNTIME_ADMISSION_HANDOFF.md',
  'scripts/ci/connected_admission.mjs',
  'scripts/ci/connected_admission.test.mjs',
- 'web/tests/connected/runtime-guard.mjs'
+ 'web/tests/connected/runtime-guard.mjs',
+ '.github/workflows/astra012-dual-diagnostic.yml',
+ 'docs/ASTRA012_QUALIFICATION_HOST_READINESS.md',
+ 'web/tests/connected/runtime-guard-current-diagnostic.test.mjs',
+ '.github/workflows/astra012-b1-security-offline.yml',
+ 'docs/ASTRA012_B1_SECURITY_HANDOFF.md',
+ 'scripts/ci/admission_security.mjs',
+ 'scripts/ci/admission_security.test.mjs',
+ 'scripts/ci/privileged_reservation_service.py',
+ 'scripts/ci/privileged_reservation_service_test.py',
+ 'scripts/ci/qualification_collector.py',
+ 'scripts/ci/qualification_collector_test.py'
 ])
 const SHA=/^[a-f0-9]{40}$/
 const FP=/^[a-f0-9]{64}$/
@@ -62,32 +74,26 @@ function timeBound(p,now){
 export function validateAdmission({review,runtime,operator},expected,now=Date.now()){
  exact(expected,['sha','tree','webTree','runId'])
  need(SHA.test(expected.sha)&&SHA.test(expected.tree)&&SHA.test(expected.webTree)&&/^[a-z0-9-]{8,32}$/.test(expected.runId),'EXPECTED_SCOPE_INVALID')
- exact(review,['kind','sha','tree','webTree','runId','issuedAt','expiresAt','reviewId','qualificationRun'])
+ exact(review,['kind','sha','tree','webTree','runId','issuedAt','expiresAt','reviewId','qualificationRun','qualificationDigest'])
  exact(runtime,['kind','sha','tree','webTree','runId','issuedAt','expiresAt','environmentId','observationDigest','components','networkEvidenceDigest'])
- exact(operator,['kind','sha','tree','webTree','runId','issuedAt','expiresAt','approvalId','environmentId','reviewId','runtimeDigest','allowedScenario','oneShot'])
+ exact(operator,['kind','sha','tree','webTree','runId','issuedAt','expiresAt','approvalId','environmentId','reviewId','runtimeDigest','allowedScenario','oneShot','qualificationDigest'])
  for(const p of [review,runtime,operator]){
   need(p.sha===expected.sha&&p.tree===expected.tree&&p.webTree===expected.webTree&&p.runId===expected.runId,'SCOPE_MISMATCH')
   timeBound(p,now)
  }
- need(review.kind==='ASTRA011-INDEPENDENT-SOURCE-v1'&&/^[a-f0-9-]{36}$/.test(review.reviewId)&&Number.isSafeInteger(review.qualificationRun)&&review.qualificationRun>0,'SOURCE_REVIEW_MISSING')
+ need(review.kind==='ASTRA011-INDEPENDENT-SOURCE-v1'&&/^[a-f0-9-]{36}$/.test(review.reviewId)&&Number.isSafeInteger(review.qualificationRun)&&review.qualificationRun>0&&FP.test(review.qualificationDigest),'SOURCE_REVIEW_MISSING')
  need(runtime.kind==='ASTRA011-INDEPENDENT-RUNTIME-v1'&&/^[a-z0-9-]{8,64}$/.test(runtime.environmentId)&&FP.test(runtime.observationDigest)&&FP.test(runtime.networkEvidenceDigest),'RUNTIME_ATTESTATION_MISSING')
  exact(runtime.components,['postgres17','migrations23','gotrue','postgrest','storage','mailpit','tls','loopbackDns','denyEgress','chromium','independentCleanup'])
  need(Object.values(runtime.components).every(x=>x===true),'RUNTIME_COMPONENT_MISSING')
- need(operator.kind==='ASTRA011-OWNER-OPERATOR-v1'&&/^[a-f0-9-]{36}$/.test(operator.approvalId)&&operator.reviewId===review.reviewId&&operator.environmentId===runtime.environmentId&&operator.runtimeDigest===createHash('sha256').update(JSON.stringify(runtime)).digest('hex')&&operator.allowedScenario==='isolated-synthetic-28-cases'&&operator.oneShot===true,'OPERATOR_SCOPE_MISMATCH')
+ need(operator.kind==='ASTRA011-OWNER-OPERATOR-v1'&&/^[a-f0-9-]{36}$/.test(operator.approvalId)&&operator.reviewId===review.reviewId&&operator.environmentId===runtime.environmentId&&operator.runtimeDigest===createHash('sha256').update(JSON.stringify(runtime)).digest('hex')&&operator.allowedScenario==='isolated-synthetic-28-cases'&&operator.oneShot===true&&operator.qualificationDigest===review.qualificationDigest,'OPERATOR_SCOPE_MISMATCH')
  need(review.expiresAt>=operator.issuedAt&&runtime.expiresAt>=operator.issuedAt&&operator.issuedAt>=review.issuedAt&&operator.issuedAt>=runtime.issuedAt,'AUTHORIZATION_ORDER_INVALID')
  // Valid envelopes are necessary but not proof of actual observations.
  return {sourceVerified:true,independentRuntimeClaimsVerified:true,ownerAuthorizedBySignature:true,physicalRuntimeVerified:false,connectedExecuted:false}
 }
 function privateRead(root,path){
- need(typeof path==='string'&&isAbsolute(path),'PRIVATE_EVIDENCE_PATH_REQUIRED')
- let actual
- try{actual=realpathSync(path)}catch{fail('EVIDENCE_MISSING')}
- const base=realpathSync(root),rel=relative(base,actual)
- need((rel.startsWith('..'+sep)||isAbsolute(rel))&&rel!==''&&actual===path,'EVIDENCE_MUST_BE_EXTERNAL')
- const s=lstatSync(actual),parent=statSync(dirname(actual))
- need(s.isFile()&&!s.isSymbolicLink()&&(s.mode&0o777)===0o600&&s.uid===process.getuid()&&parent.isDirectory()&&(parent.mode&0o077)===0&&parent.uid===process.getuid(),'PRIVATE_EVIDENCE_PERMISSIONS')
- return readFileSync(actual,'utf8')
+ return readAnchoredFile(root,path,{custody:'private'})
 }
+
 export function validateIndependentObservations(o,expected,now=Date.now()){
  exact(o,['kind','sha','tree','webTree','runId','environmentId','observedAt','postgresMajor','migrationCount',
   'authHealth','postgrestHealth','storageHealth','mailpitHealth','tlsPeerSha256',
@@ -133,7 +139,7 @@ export function validateIndependentNetworkEvidence(n,expected,now=Date.now()){
  return {independentNetworkEvidenceStructured:true,liveNetworkVerifiedHere:false}
 }
 
-export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,approvedEnvironmentId){
+export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,approvedEnvironmentId,qualified){
  exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey','observations','network'])
  exact(fingerprints,['review','runtime','operator'])
  need(new Set(Object.values(fingerprints)).size===3,'INDEPENDENT_SIGNERS_REQUIRED')
@@ -145,6 +151,9 @@ export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,a
  const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),webTree:packet.webTree,runId:packet.runId}
  const source=verifySourceForAdmission(root,expected.sha,expected.tree,packet)
  const proof=validateAdmission(evidence,expected)
+ need(qualified&&qualified.qualificationDigest===evidence.review.qualificationDigest&&
+  qualified.qualificationDigest===evidence.operator.qualificationDigest&&
+  qualified.b1RunId===evidence.review.qualificationRun,'INDEPENDENT_QUALIFICATION_UNCORROBORATED')
  need(evidence.runtime.environmentId===approvedEnvironmentId,'UNAPPROVED_RUNTIME_ENVIRONMENT')
  const rawObservations=privateRead(root,paths.observations)
  need(createHash('sha256').update(rawObservations).digest('hex')===evidence.runtime.observationDigest,'RUNTIME_OBSERVATION_DIGEST_MISMATCH')
@@ -167,40 +176,67 @@ export function validateExternalTrustRoot(trust,expected,now=Date.now()){
  return {review:trust.sourceKeyFp,runtime:trust.runtimeKeyFp,operator:trust.operatorKeyFp,
   environmentId:trust.environmentId}
 }
+
 export function loadExternallyInstalledTrust(root,path,expected){
  need(typeof process.getuid==='function'&&process.getuid()!==0,'RUNNER_MUST_BE_NONROOT')
  need(typeof path==='string'&&isAbsolute(path),'EXTERNAL_TRUST_ROOT_REQUIRED')
- let real
- try{real=realpathSync(path)}catch{fail('EXTERNAL_TRUST_ROOT_UNAVAILABLE')}
- const rel=relative(realpathSync(root),real)
- need(real===path&&(rel.startsWith('..'+sep)||isAbsolute(rel)),
-  'EXTERNAL_TRUST_ROOT_MUST_BE_OUTSIDE_CHECKOUT')
- const st=lstatSync(real),parent=statSync(dirname(real))
- need(st.isFile()&&!st.isSymbolicLink()&&st.uid===0&&(st.mode&0o222)===0&&
-  parent.isDirectory()&&parent.uid===0&&(parent.mode&0o022)===0,
-  'EXTERNAL_TRUST_ROOT_NOT_OS_PROTECTED')
- return validateExternalTrustRoot(parseCanonical(readFileSync(real,'utf8')),expected)
+ const raw=readAnchoredFile(root,path,{custody:'trust',maxBytes:16384})
+ return validateExternalTrustRoot(parseCanonical(raw),expected)
 }
-
-export function consumeOneShotOperatorLease(root,leaseDir,approvalId,runId,candidateSha){
- need(/^[a-f0-9-]{36}$/.test(approvalId)&&/^[a-z0-9-]{8,32}$/.test(runId)&&SHA.test(candidateSha),
-  'LEASE_SCOPE_INVALID')
- need(typeof leaseDir==='string'&&isAbsolute(leaseDir),'PRIVATE_LEASE_DIR_REQUIRED')
- let dir
- try{dir=realpathSync(leaseDir)}catch{fail('PRIVATE_LEASE_DIR_UNAVAILABLE')}
- const rel=relative(realpathSync(root),dir),st=lstatSync(dir)
- need(dir===leaseDir&&(rel.startsWith('..'+sep)||isAbsolute(rel))&&st.isDirectory()&&
-  !st.isSymbolicLink()&&st.uid===process.getuid()&&(st.mode&0o777)===0o700,
-  'PRIVATE_LEASE_DIR_NOT_ISOLATED')
- const leaseHash=createHash('sha256').update([approvalId,runId,candidateSha].join(':')).digest('hex')
- const file=resolve(dir,'admission-'+leaseHash+'.consumed')
- let fd
- try{fd=openSync(file,'wx',0o600)}catch{fail('OPERATOR_APPROVAL_ALREADY_CONSUMED')}
+export function loadIndependentlyAuthenticatedQualification(root,expected,sourceTrust,paths,now=Date.now()){
+ need(typeof process.getuid==='function'&&process.getuid()!==0,'RUNNER_MUST_BE_NONROOT')
+ exact(paths,['trust','policy','snapshot','collector','collectorKey'])
+ const trust=validateQualificationTrust(parseCanonical(readAnchoredFile(root,paths.trust,
+  {custody:'trust',maxBytes:16384})),expected,sourceTrust,now)
+ const rawPolicy=readAnchoredFile(root,paths.policy,{custody:'private'})
+ const rawSnapshot=readAnchoredFile(root,paths.snapshot,{custody:'private',maxBytes:16*1024*1024})
+ need(digest(rawPolicy)===trust.policySha256&&digest(rawSnapshot)===trust.snapshotSha256,
+  'QUALIFICATION_INDEPENDENT_DIGEST_MISMATCH')
+ const collectorPacket=parseCanonical(readAnchoredFile(root,paths.collector,{custody:'private'}))
+ const collectorKey=readAnchoredFile(root,paths.collectorKey,{custody:'private'})
+ const attestation=verifyEnvelope(collectorPacket,collectorKey,trust.collectorKeyFp)
+ validateCollectorAttestation(attestation,trust,expected,now)
+ const policy=parseCanonical(rawPolicy),snapshot=parseCanonicalEvidence(rawSnapshot)
+ const qualified=validateAuthenticatedQualification(snapshot,policy,expected,now)
+ const b1=snapshot.jobs.find(j=>j.context==='b1-node10')
+ need(b1&&Number.isSafeInteger(b1.run.id),'QUALIFICATION_B1_JOB_MISSING')
+ return {...qualified,qualificationDigest:trust.snapshotSha256,b1RunId:b1.run.id}
+}
+// This old runner-owned lease is forbidden: its caller can unlink and replay.
+export function consumeOneShotOperatorLease(){
+ fail('PRIVILEGED_RESERVATION_SERVICE_REQUIRED')
+}
+const reservationClient=String.raw`import json,socket,struct,sys
+s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+s.settimeout(3)
+s.connect(sys.argv[1])
+pid,uid,gid=struct.unpack("3i",s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+if uid!=0: raise SystemExit(3)
+s.sendall((sys.argv[2]+"\n").encode())
+data=s.recv(4096)
+if not data.endswith(b"\n"): raise SystemExit(4)
+print(data.decode().strip())
+`
+export function reserveIndependentOperatorAuthority(root,socketPath,request){
+ exact(request,['approvalId','runId','candidateSha','qualificationDigest',
+  'sourceDigest','operatorDigest','environmentId'])
+ need(typeof process.getuid==='function'&&process.getuid()!==0,'RUNNER_MUST_BE_NONROOT')
+ const original=verifyRootManagedSocket(root,socketPath)
+ let raw
  try{
-  writeSync(fd,JSON.stringify({approvalId,runId,candidateSha,consumedAt:Date.now()}))
-  fsyncSync(fd)
- }finally{closeSync(fd)}
- return {oneShotReserved:true}
+  raw=execFileSync('/usr/bin/python3',['-I','-S','-c',reservationClient,
+   socketPath,JSON.stringify(request)],{
+   encoding:'utf8',timeout:5000,maxBuffer:4096,
+   env:{PATH:'/usr/bin:/bin',PYTHONNOUSERSITE:'1'},stdio:['ignore','pipe','pipe']
+  })
+ }catch{fail('PRIVILEGED_RESERVATION_UNAVAILABLE_OR_UNKNOWN')}
+ assertSocketUnchanged(socketPath,original)
+ const result=parseCanonical(raw.trim())
+ exact(result,['status','approvalId','candidateSha','qualificationDigest'])
+ need(result.status==='CONSUMED'&&result.approvalId===request.approvalId&&
+  result.candidateSha===request.candidateSha&&
+  result.qualificationDigest===request.qualificationDigest,'PRIVILEGED_RESERVATION_FAILED')
+ return {oneShotReserved:true,privilegedHostObserved:false}
 }
 
 export function requireConnectedAdmission(root,packet){
@@ -215,14 +251,26 @@ export function requireConnectedAdmission(root,packet){
   network:process.env.DAWNEY_ADMISSION_NETWORK_EVIDENCE
  }
  const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),
-  runId:packet.runId}
- // Trust enrollment is done by a *different root operator* on a non-root
- // disposable runner. Environment variables cannot enroll or replace keys.
- const trust=loadExternallyInstalledTrust(root,process.env.DAWNEY_ADMISSION_TRUST_ROOT,expected)
+  webTree:packet.webTree,runId:packet.runId}
+ const sourceTrust=loadExternallyInstalledTrust(root,process.env.DAWNEY_ADMISSION_TRUST_ROOT,expected)
+ const qualified=loadIndependentlyAuthenticatedQualification(root,expected,sourceTrust,{
+  trust:process.env.DAWNEY_ADMISSION_QUALIFICATION_TRUST_ROOT,
+  policy:process.env.DAWNEY_ADMISSION_QUALIFICATION_POLICY,
+  snapshot:process.env.DAWNEY_ADMISSION_QUALIFICATION_SNAPSHOT,
+  collector:process.env.DAWNEY_ADMISSION_QUALIFICATION_COLLECTOR_PACKET,
+  collectorKey:process.env.DAWNEY_ADMISSION_QUALIFICATION_COLLECTOR_KEY
+ })
  const proof=verifyAdmissionFromPrivateFiles(root,packet,loc,{
-  review:trust.review,runtime:trust.runtime,operator:trust.operator
- },trust.environmentId)
- consumeOneShotOperatorLease(root,process.env.DAWNEY_ADMISSION_LEASE_DIR,
-  proof.operatorApprovalId,packet.runId,packet.combinedSha)
+  review:sourceTrust.review,runtime:sourceTrust.runtime,operator:sourceTrust.operator
+ },sourceTrust.environmentId,qualified)
+ const reviewEnvelope=parseCanonical(privateRead(root,loc.review))
+ const operatorEnvelope=parseCanonical(privateRead(root,loc.operator))
+ reserveIndependentOperatorAuthority(root,process.env.DAWNEY_ADMISSION_RESERVATION_SOCKET,{
+  approvalId:proof.operatorApprovalId,runId:packet.runId,
+  candidateSha:packet.combinedSha,qualificationDigest:qualified.qualificationDigest,
+  sourceDigest:digest(JSON.stringify(reviewEnvelope)),
+  operatorDigest:digest(JSON.stringify(operatorEnvelope)),
+  environmentId:sourceTrust.environmentId
+ })
  return {...proof,operatorApprovalId:undefined,oneShotReserved:true}
 }
