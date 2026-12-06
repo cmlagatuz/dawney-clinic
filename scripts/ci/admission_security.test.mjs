@@ -86,19 +86,19 @@ test('stale evidence, duplicate job or missing historical context BLOCK',()=>{
  assert.throws(()=>validate(p,e),/QUALIFICATION_GITHUB_RUN_JOB_MISMATCH/)
  p.jobs.splice(2,1)
  assert.throws(()=>validate(p,e),/QUALIFICATION_POLICY_INCOMPLETE/)
-})
-test('historical source SHA differs from current execution SHA and must carry verified worktree marker',()=>{
- const p=policy(),e=report(p)
- const frozen=e.jobs.find(x=>x.context==='frozen314')
+ // Same native negative suite: distinguish the GitHub execution SHA from
+ // the immutable detached historical source SHA/tree without hiding either.
+ const p2=policy(),e2=report(p2)
+ const frozen=e2.jobs.find(x=>x.context==='frozen314')
  assert.equal(frozen.run.head_sha,expected.sha)
  assert.notEqual(frozen.commit.sha,expected.sha)
- assert.equal(validate(p,e).offline,true)
+ assert.equal(validate(p2,e2).offline,true)
  frozen.run.head_sha=frozen.commit.sha
- assert.throws(()=>validate(p,e),/QUALIFICATION_GITHUB_RUN_JOB_MISMATCH/)
+ assert.throws(()=>validate(p2,e2),/QUALIFICATION_GITHUB_RUN_JOB_MISMATCH/)
  frozen.run.head_sha=expected.sha
  frozen.log=frozen.log.replace('ASTRA012_IMMUTABLE_WORKTREE','MISSING_WORKTREE')
  frozen.logSha256=digest(frozen.log)
- assert.throws(()=>validate(p,e),/QUALIFICATION_HISTORICAL_WORKTREE_UNBOUND/)
+ assert.throws(()=>validate(p2,e2),/QUALIFICATION_HISTORICAL_WORKTREE_UNBOUND/)
 })
 test('role-enrolled collector key cannot be source reviewer runtime attestor or owner key',()=>{
  const trust={kind:'ASTRA012-EXTERNAL-GITHUB-COLLECTOR-TRUST-v1',
