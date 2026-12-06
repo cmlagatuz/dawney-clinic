@@ -96,7 +96,9 @@ const contexts=Object.freeze([
  ['historical39',39,39,0,'diagnostic26'],
  ['current28',28,28,0,'candidate'],
  ['mixed39',39,38,1,'candidate'],['pg17recovery8',8,8,0,'candidate'],
- ['recovery8',8,8,0,'candidate'],['b1security',null,null,0,'candidate']
+ ['recovery8',8,8,0,'candidate'],
+ ['b1-node10',10,10,0,'candidate'],['b1-reservation10',10,10,0,'candidate'],
+ ['b1-collector6',6,6,0,'candidate']
 ])
 export const REQUIRED_QUALIFICATION_CONTEXTS=Object.freeze(contexts.map(([id,tests,pass,fail,scope])=>Object.freeze({id,tests,pass,fail,scope})))
 const historical=Object.freeze({
@@ -114,10 +116,8 @@ export function validateQualificationPolicy(policy,expected){
   const req=REQUIRED_QUALIFICATION_CONTEXTS[i],p=policy.jobs[i]
   keys(p,['context','sourceSha','sourceTree','workflowId','workflowPath','workflowName','jobName','stepName','runId','runAttempt','jobId','tests','pass','fail','skipped'])
   must(p.context===req.id&&p.sourceSha===(req.scope==='candidate'?expected.sha:historical[req.scope])&&
-   p.sourceTree===(req.scope==='candidate'?expected.tree:req.scope==='rc2'?'672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7':'d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f')&&p.tests===(req.id==='b1security'?p.tests:req.tests)&&
-   p.pass===(req.id==='b1security'?p.pass:req.pass)&&p.fail===req.fail&&p.skipped===0,
+   p.sourceTree===(req.scope==='candidate'?expected.tree:req.scope==='rc2'?'672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7':'d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f')&&p.tests===req.tests&&p.pass===req.pass&&p.fail===req.fail&&p.skipped===0,
    'QUALIFICATION_CONTEXT_OR_COUNTS')
-  if(req.id==='b1security')must(Number.isSafeInteger(p.tests)&&p.tests>=20&&p.pass===p.tests,'QUALIFICATION_B1_COUNT')
   must(Number.isSafeInteger(p.workflowId)&&p.workflowId>0&&
    /^\.github\/workflows\/[a-z0-9-]+\.ya?ml$/.test(p.workflowPath)&&
    typeof p.workflowName==='string'&&p.workflowName.length>=5&&p.workflowName.length<150&&
@@ -127,13 +127,19 @@ export function validateQualificationPolicy(policy,expected){
    Number.isSafeInteger(p.runAttempt)&&p.runAttempt>0&&
    Number.isSafeInteger(p.jobId)&&p.jobId>0,'QUALIFICATION_JOB_PIN_REQUIRED')
  }
+ const distinct=policy.jobs.map(p=>[p.sourceSha,p.workflowId,p.runId,p.jobId,p.stepName].join(':'))
+ must(new Set(distinct).size===distinct.length,'QUALIFICATION_DUPLICATE_JOB_CONTEXT')
  return true
 }
 function tapSummary(log,expected){
  must(typeof log==='string'&&log.length>0&&Buffer.byteLength(log)<=8*1024*1024,'QUALIFICATION_LOG_MISSING')
- // Match TAP summary from the raw trusted collector's GitHub job log; a signed
- // positive run number / manually entered counters are not substitute evidence.
  const line=log.split('\n').map(x=>x.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z\s+/,'').replace(/\x1b\[[0-9;]*m/g,''))
+ if(['b1-reservation10','b1-collector6'].includes(expected.context)){
+  const count=expected.tests
+  must(line.some(x=>new RegExp('^Ran '+count+' tests in [0-9.]+s$').test(x))&&line.some(x=>x==='OK'),
+    'QUALIFICATION_PYTHON_UNITTEST_UNCORROBORATED')
+  return
+ }
  let found=false
  for(let i=0;i<line.length;i++){
   if(!/^# tests \d+$/.test(line[i]))continue
