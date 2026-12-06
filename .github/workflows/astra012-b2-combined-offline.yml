@@ -126,9 +126,18 @@ jobs:
           grep -Fx '# tests 28' "$RUNNER_TEMP/current28.tap"
           grep -Fx '# pass 28' "$RUNNER_TEMP/current28.tap"
           grep -Fx '# fail 0' "$RUNNER_TEMP/current28.tap"
+      - name: Recovery8 independent original local guard regression (separate qualification context)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/recovery/tests/*.test.mjs | tee "$RUNNER_TEMP/recovery8-independent.tap"
+          grep -Fx '# tests 8' "$RUNNER_TEMP/recovery8-independent.tap"
+          grep -Fx '# pass 8' "$RUNNER_TEMP/recovery8-independent.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/recovery8-independent.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/recovery8-independent.tap"
       - name: Original unchanged mandatory gate13 negative regression
         run: node scripts/release/mandatory-test-gate.mjs regression 13
-      - name: Current342 and release9 mandatory exact TAP, static build and credential scan
+      - name: Current342 original mandatory frontend TAP (independent evidence context)
         shell: bash
         env:
           VITE_SUPABASE_URL: https://lgimhirgvresvbsdugac.supabase.co
@@ -138,9 +147,17 @@ jobs:
           cd web
           npm ci --ignore-scripts --no-audit --no-fund
           cd ..
-          node scripts/release/mandatory-test-gate.mjs all 342 9 | tee "$RUNNER_TEMP/current342-release9.tap"
-          grep -F 'PASS: frontend exact 342/342' "$RUNNER_TEMP/current342-release9.tap"
-          grep -F 'PASS: release exact 9/9' "$RUNNER_TEMP/current342-release9.tap"
+          node scripts/release/mandatory-test-gate.mjs frontend 342 | tee "$RUNNER_TEMP/current342.tap"
+          grep -F 'PASS: frontend exact 342/342' "$RUNNER_TEMP/current342.tap"
+      - name: Release9 original mandatory release TAP and static artifact security (independent evidence context)
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: https://lgimhirgvresvbsdugac.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_pull_request_dummy
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "import {runRelease} from './scripts/release/mandatory-test-gate.mjs'; runRelease(process.cwd(),9)" | tee "$RUNNER_TEMP/release9.tap"
+          grep -F 'PASS: release exact 9/9' "$RUNNER_TEMP/release9.tap"
           node --check web/tests/connected/run.mjs
           node --check web/tests/connected/held-cleanup.mjs
           node --check scripts/ci/b2_candidate_qualification.mjs
