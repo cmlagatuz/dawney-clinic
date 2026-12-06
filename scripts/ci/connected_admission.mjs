@@ -4,7 +4,7 @@ import {readFileSync,realpathSync,lstatSync,statSync,openSync,writeSync,fsyncSyn
 import {resolve,relative,isAbsolute,dirname,sep} from 'node:path'
 import {createHash,createPublicKey,verify} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {readAnchoredFile,verifyRootManagedSocket,assertSocketUnchanged,digest,validateQualificationTrust,validateCollectorAttestation,validateAuthenticatedQualification} from './admission_security.mjs'
+import {readAnchoredFile,verifyRootManagedSocket,assertSocketUnchanged,digest,validateQualificationTrust,validateCollectorAttestation,validateAuthenticatedQualification,parseCanonicalEvidence} from './admission_security.mjs'
 
 export const FROZEN='c352ede2ad6e0d829f257cf1474aef504eebb963'
 export const FROZEN_TREE='416c539a11bdfb1ba7a905e32b867740e4aecb2f'
@@ -194,7 +194,7 @@ export function loadIndependentlyAuthenticatedQualification(root,expected,source
  const collectorKey=readAnchoredFile(root,paths.collectorKey,{custody:'private'})
  const attestation=verifyEnvelope(collectorPacket,collectorKey,trust.collectorKeyFp)
  validateCollectorAttestation(attestation,trust,expected,now)
- const policy=parseCanonical(rawPolicy),snapshot=parseCanonical(rawSnapshot)
+ const policy=parseCanonical(rawPolicy),snapshot=parseCanonicalEvidence(rawSnapshot)
  const qualified=validateAuthenticatedQualification(snapshot,policy,expected,now)
  const b1=snapshot.jobs.find(j=>j.context==='b1security')
  need(b1&&Number.isSafeInteger(b1.run.id),'QUALIFICATION_B1_JOB_MISSING')
@@ -210,9 +210,9 @@ s.settimeout(3)
 s.connect(sys.argv[1])
 pid,uid,gid=struct.unpack("3i",s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
 if uid!=0: raise SystemExit(3)
-s.sendall((sys.argv[2]+"\\n").encode())
+s.sendall((sys.argv[2]+"\n").encode())
 data=s.recv(4096)
-if not data.endswith(b"\\n"): raise SystemExit(4)
+if not data.endswith(b"\n"): raise SystemExit(4)
 print(data.decode().strip())
 `
 export function reserveIndependentOperatorAuthority(root,socketPath,request){
