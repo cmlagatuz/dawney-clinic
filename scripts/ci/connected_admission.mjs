@@ -23,7 +23,9 @@ export const ADMISSION_FILES=Object.freeze([
  'scripts/ci/admission_security.mjs',
  'scripts/ci/admission_security.test.mjs',
  'scripts/ci/privileged_reservation_service.py',
- 'scripts/ci/privileged_reservation_service_test.py'
+ 'scripts/ci/privileged_reservation_service_test.py',
+ 'scripts/ci/qualification_collector.py',
+ 'scripts/ci/qualification_collector_test.py'
 ])
 const SHA=/^[a-f0-9]{40}$/
 const FP=/^[a-f0-9]{64}$/
