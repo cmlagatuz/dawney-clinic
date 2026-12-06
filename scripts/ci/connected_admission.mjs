@@ -88,8 +88,37 @@ function privateRead(root,path){
  need(s.isFile()&&!s.isSymbolicLink()&&(s.mode&0o777)===0o600&&s.uid===process.getuid()&&parent.isDirectory()&&(parent.mode&0o077)===0&&parent.uid===process.getuid(),'PRIVATE_EVIDENCE_PERMISSIONS')
  return readFileSync(actual,'utf8')
 }
+export function validateIndependentObservations(o,expected,now=Date.now()){
+ exact(o,['kind','sha','tree','runId','environmentId','observedAt','postgresMajor','migrationCount',
+  'authHealth','postgrestHealth','storageHealth','mailpitHealth','tlsPeerSha256',
+  'dnsAnswers','egressDenials','processIsolation','chromiumVersion','cleanupPlanSha256'])
+ need(o.kind==='ASTRA011-ISOLATED-OBSERVATIONS-v1'&&o.sha===expected.sha&&
+  o.tree===expected.tree&&o.runId===expected.runId&&o.environmentId===expected.environmentId,
+  'OBSERVATION_SCOPE_MISMATCH')
+ need(Number.isSafeInteger(o.observedAt)&&o.observedAt<=now&&now-o.observedAt<300000,
+  'STALE_RUNTIME_OBSERVATION')
+ need(o.postgresMajor===17&&o.migrationCount===23,'POSTGRES_MIGRATION_OBSERVATION_MISSING')
+ for(const name of ['authHealth','postgrestHealth','storageHealth','mailpitHealth']){
+  need(o[name]&&typeof o[name]==='object','COMPONENT_OBSERVATION_MISSING')
+  exact(o[name],['status','localPort','observedAt'])
+  need(o[name].status==='healthy'&&Number.isInteger(o[name].localPort)&&o[name].localPort>0&&
+   o[name].localPort<65536&&Number.isSafeInteger(o[name].observedAt)&&
+   o[name].observedAt<=now&&now-o[name].observedAt<300000,'COMPONENT_OBSERVATION_MISSING')
+ }
+ need(FP.test(o.tlsPeerSha256)&&FP.test(o.cleanupPlanSha256)&&
+  Array.isArray(o.dnsAnswers)&&o.dnsAnswers.length>0&&
+  o.dnsAnswers.every(x=>x==='127.0.0.1'||x==='::1'),
+  'LOCAL_TLS_DNS_OBSERVATION_MISSING')
+ exact(o.egressDenials,['ipv4','ipv6','dns','proxy','metadata'])
+ need(Object.values(o.egressDenials).every(x=>x==='denied'),'EGRESS_DENIAL_NOT_OBSERVED')
+ need(o.processIsolation==='dedicated-disposable-sandbox'&&
+  typeof o.chromiumVersion==='string'&&/^Chromium [0-9]+/.test(o.chromiumVersion),
+  'PROCESS_ISOLATION_NOT_OBSERVED')
+ return {independentMeasurementsStructured:true,liveMeasurementsVerifiedHere:false}
+}
+
 export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints){
- exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey'])
+ exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey','observations'])
  exact(fingerprints,['review','runtime','operator'])
  need(new Set(Object.values(fingerprints)).size===3,'INDEPENDENT_SIGNERS_REQUIRED')
  const evidence={}
@@ -100,6 +129,9 @@ export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints){
  const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),webTree:packet.webTree,runId:packet.runId}
  const source=verifySourceForAdmission(root,expected.sha,expected.tree,packet)
  const proof=validateAdmission(evidence,expected)
+ const rawObservations=privateRead(root,paths.observations)
+ need(createHash('sha256').update(rawObservations).digest('hex')===evidence.runtime.observationDigest,'RUNTIME_OBSERVATION_DIGEST_MISMATCH')
+ validateIndependentObservations(parseCanonical(rawObservations),{...expected,environmentId:evidence.runtime.environmentId})
  return {...proof,...source,admissionBinding:'signed-scope-only',physicalRuntimeVerified:false}
 }
 export function requireConnectedAdmission(root,packet){
@@ -109,7 +141,8 @@ export function requireConnectedAdmission(root,packet){
   runtime:process.env.DAWNEY_ADMISSION_RUNTIME_PACKET,
   runtimeKey:process.env.DAWNEY_ADMISSION_RUNTIME_KEY,
   operator:process.env.DAWNEY_ADMISSION_OPERATOR_PACKET,
-  operatorKey:process.env.DAWNEY_ADMISSION_OPERATOR_KEY
+  operatorKey:process.env.DAWNEY_ADMISSION_OPERATOR_KEY,
+  observations:process.env.DAWNEY_ADMISSION_OBSERVATIONS
  }
  const pins={
   review:process.env.DAWNEY_TRUSTED_SOURCE_SPKI_SHA256,
