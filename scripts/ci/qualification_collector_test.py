@@ -12,7 +12,7 @@ spec.loader.exec_module(c)
 
 def policy():
     jobs = []
-    for i in range(16):
+    for i in range(17):
         jobs.append({"context": "case-" + str(i), "sourceSha": "a" * 40,
                      "sourceTree": "b" * 40, "runId": 2000 + i, "runAttempt": 1,
                      "jobId": 3000 + i, "workflowId": 4000 + i, "stepName": "Run tests"})
@@ -45,7 +45,7 @@ def adapter(url, binary):
 class CollectorTests(unittest.TestCase):
     def test_full_offline_api_capture_14_jobs_no_external_requests(self):
         result = c.collect(policy(), transport=adapter)
-        self.assertEqual(len(result["jobs"]), 16)
+        self.assertEqual(len(result["jobs"]), 17)
         self.assertEqual(result["jobs"][0]["commit"]["tree"], "b" * 40)
         self.assertEqual(result["jobs"][-1]["job"]["conclusion"], "success")
 

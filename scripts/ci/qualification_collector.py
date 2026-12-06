@@ -71,7 +71,7 @@ def collect(policy, token="", transport=None, now_ms=None):
     require(type(policy) is dict and policy.get("kind") ==
             "ASTRA012-EXTERNAL-QUALIFICATION-POLICY-v1" and
             policy.get("repository") == REPO and
-            type(policy.get("jobs")) is list and len(policy["jobs"]) == 16,
+            type(policy.get("jobs")) is list and len(policy["jobs"]) == 17,
             "UNAPPROVED_JOB_POLICY")
     jobs = []
     for p in policy["jobs"]:

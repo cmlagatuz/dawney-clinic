@@ -5,6 +5,7 @@ import {resolve,relative,isAbsolute,dirname,sep} from 'node:path'
 import {createHash,createPublicKey,verify} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {readAnchoredFile,verifyRootManagedSocket,assertSocketUnchanged,digest,validateQualificationTrust,validateCollectorAttestation,validateAuthenticatedQualification,parseCanonicalEvidence} from './admission_security.mjs'
+import {CLOUD_BLOBS} from './b2_candidate_qualification.mjs'
 
 export const FROZEN='c352ede2ad6e0d829f257cf1474aef504eebb963'
 export const FROZEN_TREE='416c539a11bdfb1ba7a905e32b867740e4aecb2f'
@@ -25,7 +26,17 @@ export const ADMISSION_FILES=Object.freeze([
  'scripts/ci/privileged_reservation_service.py',
  'scripts/ci/privileged_reservation_service_test.py',
  'scripts/ci/qualification_collector.py',
- 'scripts/ci/qualification_collector_test.py'
+ 'scripts/ci/qualification_collector_test.py',
+ '.github/workflows/astra012-b2-combined-offline.yml',
+ 'docs/AI_HANDOFF.md',
+ 'docs/ASTRA012_B2_COMBINED_HANDOFF.md',
+ 'docs/ASTRA012_B2_IMPORT_BLOBS.tsv',
+ 'scripts/ci/b2_candidate_qualification.mjs',
+ 'scripts/ci/b2_candidate_qualification.test.mjs',
+ 'web/tests/connected/README.md',
+ 'web/tests/connected/held-cleanup.mjs',
+ 'web/tests/connected/held-cleanup.test.mjs',
+ 'web/tests/connected/run.mjs'
 ])
 const SHA=/^[a-f0-9]{40}$/
 const FP=/^[a-f0-9]{64}$/
@@ -42,12 +53,17 @@ export function verifySourceForAdmission(root,sha,tree,packet){
  const diff=git(root,'diff','--name-only','--no-renames',FROZEN,'HEAD').split('\n').filter(Boolean)
  need(sorted(diff)===sorted(ADMISSION_FILES),'UNREVIEWED_CANDIDATE_PATHS')
  need(git(root,'status','--porcelain=v1','--untracked-files=all')==='','DIRTY_CHECKOUT')
- const unchanged=['web/src','web/package.json','web/package-lock.json','web/index.html','supabase/migrations','scripts/release','scripts/ci/final_identity','web/tests/connected/run.mjs']
+ const unchanged=['web/src','web/package.json','web/package-lock.json','web/index.html','supabase/migrations','scripts/release','scripts/ci/final_identity']
  need(git(root,'diff','--name-only',FROZEN,'HEAD','--',...unchanged)==='','HISTORICAL_OR_APPLICATION_DRIFT')
  need(git(root,'ls-tree','-r','HEAD','supabase/migrations').split('\n').filter(Boolean).length===23,'MIGRATION_COUNT_DRIFT')
  for(const path of ADMISSION_FILES){
   const s=git(root,'ls-tree','HEAD','--',path)
   need(/^100644 blob [a-f0-9]{40}\t/.test(s),'ADMISSION_SOURCE_MODE_DRIFT')
+ }
+ // The four reviewed CLOUD files are the ONLY additions to the original runner.
+ for(const f of CLOUD_BLOBS){
+  const row=git(root,'ls-tree','HEAD','--',f.path)
+  need(row===f.mode+' blob '+f.blob+'\t'+f.path,'CLOUD187_IMPORT_BLOB_OR_MODE_DRIFT')
  }
  // All parent source paths unchanged, including the original imported twenty.
  return {sha,tree,webTree:packet.webTree,migrations:23,sourceOnly:true}
