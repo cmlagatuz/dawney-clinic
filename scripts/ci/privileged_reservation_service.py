@@ -82,6 +82,7 @@ class ReservationStore:
             require(os.geteuid() == 0, "HOST_ADMIN_REQUIRED")
             secure_admin_path(os.path.dirname(db))
         self.db = db
+        self.attempt_dir = os.path.dirname(db)
         was_new = not os.path.exists(db)
         self.conn = sqlite3.connect(db, timeout=3, isolation_level=None)
         self.conn.execute("PRAGMA journal_mode=DELETE")
@@ -117,8 +118,24 @@ class ReservationStore:
                 bool(RUN.fullmatch(request["environmentId"])) and
                 type(grant["expiresAt"]) is int and now < grant["expiresAt"] <= now + 1800000,
                 "GRANT_SCOPE_OR_EXPIRY")
-        # No lookup/delete/reset RPC; any exception or unknown result is STOP.
-        # BEGIN IMMEDIATE serializes concurrent consumers across processes.
+        # Durable independent tombstone BEFORE the transaction. A crash or unknown
+        # commit cannot free the signed approval; runner has no delete authority.
+        attempt = os.path.join(self.attempt_dir, "spent-" + request["approvalId"])
+        try:
+            fd = os.open(attempt, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            raise Blocked("ASTRA012_BLOCKED: ALREADY_CONSUMED_OR_UNKNOWN")
+        try:
+            os.write(fd, (digest(json.dumps(request, sort_keys=True)) + "\\n").encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        dfd = os.open(self.attempt_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+        # BEGIN IMMEDIATE serializes competing processes, tombstone is never deleted.
         try:
             self.conn.execute("BEGIN IMMEDIATE")
             existing = self.conn.execute("SELECT approval FROM consumed WHERE approval=?",
@@ -170,7 +187,7 @@ def serve(args):
                             "UNTRUSTED_RUNNER_PEER")
                     client.settimeout(3)
                     data = client.recv(8193)
-                    require(len(data) <= 8192 and data.endswith(b"\\n"),
+                    require(len(data) <= 8192 and data.endswith(b"\n"),
                             "REQUEST_FORMAT")
                     request = json.loads(data.strip())
                     require(type(request) is dict, "REQUEST_FORMAT")
@@ -182,11 +199,11 @@ def serve(args):
                     grant_path = os.path.join(args.grants_dir, approval + ".json")
                     grant = canonical_read(grant_path)
                     result = store.reserve(request, grant)
-                    client.sendall((json.dumps(result, separators=(",", ":")) + "\\n").encode())
+                    client.sendall((json.dumps(result, separators=(",", ":")) + "\n").encode())
                 except Exception:
                     # No details/signatures/keys leave the privileged process.
                     try:
-                        client.sendall(b'{"status":"BLOCKED"}\\n')
+                        client.sendall(b'{"status":"BLOCKED"}\n')
                     except OSError:
                         pass
     finally:
