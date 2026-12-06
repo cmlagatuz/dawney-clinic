@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {generateKeyPairSync,sign} from 'node:crypto'
+import {generateKeyPairSync,sign,createHash} from 'node:crypto'
 import {ledger,validate,verifyReview,FROZEN,FROZEN_TREE,HISTORICAL,ALLOWED} from './candidate_qualification.mjs'
 const h=x=>x.repeat(40)
 const rows=Array.from({length:20},(_,i)=>({owner:i<10?'ASTRA PR183':'CLOUD PR184',path:'test/f'+i+'.mjs',mode:'100644',sha:h(i<10?'a':'b')}))
@@ -22,21 +22,25 @@ refuses('duplicate import path',s=>s.files[0].path=s.files[1].path,'IMPORT_SUBST
 refuses('wrong frozen reviewed SHA',s=>s.frozen=h('f'),'SOURCE_AUTHORITY')
 refuses('extra unknown signer authority path',s=>s.changed.push('scripts/release/mandatory-test-gate.mjs'),'UNAUTHORIZED_PATH')
 const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+const fingerprint=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex')
 const sample=()=>({version:'ASTRA010-v1',sha:h('c'),tree:h('d'),frozen:FROZEN,frozenTree:FROZEN_TREE,reviewer:'independent-synthetic',issued:Date.now()-1000,expires:Date.now()+15000,current:{count:342,status:'success',run:1},historical:{count:314,status:'success',sha:HISTORICAL,run:2},native:{python:62,node:14,cloud:29,guards:13,recovery:8,pg17:true},runtime:{pg17:false,auth:false,postgrest:false,storage:false,tls:false,egressDenied:false,freshSession:false,cleanup:false,ownerAuthorization:false},workflowMatrix:'ASTRA010-MATRIX-v1'})
 function packet(obj){const payload=JSON.stringify(obj);return {payload,signature:sign(null,Buffer.from(payload),privateKey).toString('hex')}}
 const scope={sha:h('c'),tree:h('d')}
-test('valid independent synthetic signer proves offline source but never authorizes admission',()=>{const r=verifyReview(packet(sample()),publicKey,scope);assert.deepEqual(r,{sourceReviewed:true,runtimeProven:false,admission:false})})
-test('no independent approval fails closed',()=>assert.throws(()=>verifyReview(null,publicKey,scope),/SCHEMA/))
-test('altered signed source SHA is refused',()=>assert.throws(()=>verifyReview(packet({...sample(),sha:h('f')}),publicKey,scope),/REVIEW_SOURCE_SUBSTITUTION/))
-test('signed wrong candidate tree is refused',()=>assert.throws(()=>verifyReview(packet({...sample(),tree:h('f')}),publicKey,scope),/REVIEW_SOURCE_SUBSTITUTION/))
-test('wrong signature is refused',()=>{const e=packet(sample());e.signature='f'.repeat(128);assert.throws(()=>verifyReview(e,publicKey,scope),/INDEPENDENT_REVIEW_MISSING/)})
-test('signature from unrelated signer is refused',()=>{const {publicKey:other}=generateKeyPairSync('ed25519');assert.throws(()=>verifyReview(packet(sample()),other,scope),/INDEPENDENT_REVIEW_MISSING/)})
-test('duplicate JSON keys refused despite a valid signature',()=>{const x=packet(sample());const extra=x.payload.replace('"version":"ASTRA010-v1",','"version":"ASTRA010-v1","version":"ASTRA010-v1",');const envelope={payload:extra,signature:sign(null,Buffer.from(extra),privateKey).toString('hex')};assert.throws(()=>verifyReview(envelope,publicKey,scope),/NONCANONICAL_REVIEW/)})
-test('historical 314 proof cannot be projected onto current candidate',()=>{const p=sample();p.historical.sha=h('f');assert.throws(()=>verifyReview(packet(p),publicKey,scope),/HISTORICAL_INAPPLICABLE/)})
-test('342 current count cannot silently replace historical 314',()=>{const p=sample();p.historical.count=342;assert.throws(()=>verifyReview(packet(p),publicKey,scope),/HISTORICAL_INAPPLICABLE/)})
-test('missing current qualification fails closed',()=>{const p=sample();p.current.status='skipped';assert.throws(()=>verifyReview(packet(p),publicKey,scope),/CURRENT_TESTS_MISSING/)})
-test('missing native test result fails closed',()=>{const p=sample();p.native.cloud=0;assert.throws(()=>verifyReview(packet(p),publicKey,scope),/NATIVE_RESULTS_MISSING/)})
-test('runtime cannot be admitted on synthetic signed but unverified readiness claims',()=>assert.throws(()=>verifyReview(packet(sample()),publicKey,scope,true),/RUNTIME_PREREQUISITES_MISSING/))
-test('expired independent approval refuses',()=>{const p=sample();p.expires=Date.now()-1;assert.throws(()=>verifyReview(packet(p),publicKey,scope),/REVIEW_EXPIRED/)})
-test('unknown operator contract field refuses',()=>{const p=sample();p.selfApproved=true;assert.throws(()=>verifyReview(packet(p),publicKey,scope),/SCHEMA/)})
-test('unsigned matrix identity substitution refuses',()=>{const p=sample();p.workflowMatrix='self-approved';assert.throws(()=>verifyReview(packet(p),publicKey,scope),/WORKFLOW_MATRIX_MISSING/)})
+test('valid independent synthetic signer proves offline source but never authorizes admission',()=>{const r=verifyReview(packet(sample()),publicKey,scope,fingerprint);assert.deepEqual(r,{sourceReviewed:true,runtimeProven:false,admission:false})})
+test('no independent approval fails closed',()=>assert.throws(()=>verifyReview(null,publicKey,scope,fingerprint),/SCHEMA/))
+test('altered signed source SHA is refused',()=>assert.throws(()=>verifyReview(packet({...sample(),sha:h('f')}),publicKey,scope,fingerprint),/REVIEW_SOURCE_SUBSTITUTION/))
+test('signed wrong candidate tree is refused',()=>assert.throws(()=>verifyReview(packet({...sample(),tree:h('f')}),publicKey,scope,fingerprint),/REVIEW_SOURCE_SUBSTITUTION/))
+test('wrong signature is refused',()=>{const e=packet(sample());e.signature='f'.repeat(128);assert.throws(()=>verifyReview(e,publicKey,scope,fingerprint),/INDEPENDENT_REVIEW_MISSING/)})
+test('signature from unrelated signer is refused',()=>{const {publicKey:other}=generateKeyPairSync('ed25519');assert.throws(()=>verifyReview(packet(sample()),other,scope,fingerprint),/UNTRUSTED_REVIEWER_KEY/)})
+test('duplicate JSON keys refused despite a valid signature',()=>{const x=packet(sample());const extra=x.payload.replace('"version":"ASTRA010-v1",','"version":"ASTRA010-v1","version":"ASTRA010-v1",');const envelope={payload:extra,signature:sign(null,Buffer.from(extra),privateKey).toString('hex')};assert.throws(()=>verifyReview(envelope,publicKey,scope,fingerprint),/NONCANONICAL_REVIEW/)})
+test('historical 314 proof cannot be projected onto current candidate',()=>{const p=sample();p.historical.sha=h('f');assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/HISTORICAL_INAPPLICABLE/)})
+test('342 current count cannot silently replace historical 314',()=>{const p=sample();p.historical.count=342;assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/HISTORICAL_INAPPLICABLE/)})
+test('missing current qualification fails closed',()=>{const p=sample();p.current.status='skipped';assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/CURRENT_TESTS_MISSING/)})
+test('missing native test result fails closed',()=>{const p=sample();p.native.cloud=0;assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/NATIVE_RESULTS_MISSING/)})
+test('runtime cannot be admitted on synthetic signed but unverified readiness claims',()=>assert.throws(()=>verifyReview(packet(sample()),publicKey,scope,fingerprint,true),/RUNTIME_PREREQUISITES_MISSING/))
+test('expired independent approval refuses',()=>{const p=sample();p.expires=Date.now()-1;assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/REVIEW_EXPIRED/)})
+test('unknown operator contract field refuses',()=>{const p=sample();p.selfApproved=true;assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/SCHEMA/)})
+test('unsigned matrix identity substitution refuses',()=>{const p=sample();p.workflowMatrix='self-approved';assert.throws(()=>verifyReview(packet(p),publicKey,scope,fingerprint),/WORKFLOW_MATRIX_MISSING/)})
+
+test('reviewer public key without independent fingerprint refuses even a valid signature',()=>assert.throws(()=>verifyReview(packet(sample()),publicKey,scope,null),/UNTRUSTED_REVIEWER_KEY/))
+test('forged reviewer fingerprint refuses even a signed source',()=>assert.throws(()=>verifyReview(packet(sample()),publicKey,scope,'f'.repeat(64)),/UNTRUSTED_REVIEWER_KEY/))
