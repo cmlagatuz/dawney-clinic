@@ -1,0 +1,80 @@
+name: ASTRA-012 B1 independent admission security (offline only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/connected_admission*'
+      - 'scripts/ci/admission_security*'
+      - 'scripts/ci/privileged_reservation_service*'
+      - 'scripts/ci/qualification_collector*'
+      - 'docs/ASTRA012_B1_SECURITY_HANDOFF.md'
+      - '.github/workflows/astra012-b1-security-offline.yml'
+permissions:
+  contents: read
+jobs:
+  exact-security-regression:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/012-b1-admission-security-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve PR189 exact parent, 23 migrations and all excluded source
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=d3f0e57b52a2330393521c29e1c734c7af53c31b
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse "$base^{tree}")" = a5f1f38675cb4f8ce6c727d176db431d9f095544
+          test "$(git merge-base "$base" HEAD)" = "$base"
+          cat > "$RUNNER_TEMP/b1-expected" <<'EOF'
+          .github/workflows/astra012-b1-security-offline.yml
+          docs/ASTRA012_B1_SECURITY_HANDOFF.md
+          scripts/ci/admission_security.mjs
+          scripts/ci/admission_security.test.mjs
+          scripts/ci/connected_admission.mjs
+          scripts/ci/connected_admission.test.mjs
+          scripts/ci/privileged_reservation_service.py
+          scripts/ci/privileged_reservation_service_test.py
+          scripts/ci/qualification_collector.py
+          scripts/ci/qualification_collector_test.py
+          EOF
+          git diff --name-only --no-renames "$base" HEAD | sort > "$RUNNER_TEMP/b1-actual"
+          diff -u "$RUNNER_TEMP/b1-expected" "$RUNNER_TEMP/b1-actual"
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          git diff --quiet "$base" HEAD -- supabase/migrations web/src web/tests web/package.json web/package-lock.json scripts/release scripts/ci/final_identity docs/RC2_MIGRATION_BLOBS.tsv
+          git diff --quiet "$base" HEAD -- .github/workflows/astra012-dual-diagnostic.yml docs/ASTRA012_QUALIFICATION_HOST_READINESS.md
+          test "$(git rev-parse HEAD:web/tests/connected/runtime-guard.test.mjs)" = 6f56a9066a8b764f2fcddccb9021cccc3f6c0371
+          test "$(git rev-parse HEAD:web/tests/connected/runtime-guard.mjs)" = aaf9985c2f8525f6334ef2b07cee7cc4bd3d9431
+      - name: Parse B1 source without connected execution
+        run: |
+          set -euo pipefail
+          node --check scripts/ci/admission_security.mjs
+          node --check scripts/ci/connected_admission.mjs
+          node --check scripts/ci/admission_security.test.mjs
+          python3 -B -m py_compile scripts/ci/qualification_collector.py scripts/ci/privileged_reservation_service.py
+      - name: Synthetic signed independent GitHub transcript, race/custody and role negatives
+        run: node --test scripts/ci/admission_security.test.mjs
+      - name: Privileged reservation simulated atomicity/crash/reset negatives (no root host)
+        run: python3 -B scripts/ci/privileged_reservation_service_test.py
+      - name: Independent GitHub API collector simulated HTTPS response negatives (no network)
+        run: python3 -B scripts/ci/qualification_collector_test.py
+      - name: Full original ASTRA-011 source and synthetic admission regression
+        run: node --test scripts/ci/connected_admission.test.mjs
+      - name: Preserve ASTRA-010 synthetic independent qualification negatives
+        run: node --test scripts/ci/candidate_qualification.test.mjs
+      - name: Current 28 diagnostic preserved without browser
+        run: node --test web/tests/connected/runtime-guard-current-diagnostic.test.mjs
+      - name: Mandatory attribution of actual scope
+        run: |
+          echo 'HOST PRIVILEGED UID/SIGNERS: NOT PROVISIONED.'
+          echo 'INDEPENDENT ACTUAL GITHUB COLLECTOR: NOT RUN.'
+          echo 'CONNECTED CLINICAL SCENARIOS: NOT RUN.'
+          echo 'CLOUD PR187: NOT IMPORTED.'
+          echo 'NO RELEASE ACCEPTANCE; SEVENTH HOLD / CLINICAL NO-GO.'
