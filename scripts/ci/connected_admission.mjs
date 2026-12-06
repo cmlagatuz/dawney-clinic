@@ -1,6 +1,6 @@
 // ASTRA-011: fail-closed offline source + external runtime + operator admission.
 // This does not launch connected scenarios or attest a real environment.
-import {readFileSync,realpathSync,lstatSync,statSync} from 'node:fs'
+import {readFileSync,realpathSync,lstatSync,statSync,openSync,writeSync,fsyncSync,closeSync} from 'node:fs'
 import {resolve,relative,isAbsolute,dirname,sep} from 'node:path'
 import {createHash,createPublicKey,verify} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
@@ -152,7 +152,7 @@ export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,a
  const rawNetwork=privateRead(root,paths.network)
  need(createHash('sha256').update(rawNetwork).digest('hex')===evidence.runtime.networkEvidenceDigest,'NETWORK_EVIDENCE_DIGEST_MISMATCH')
  validateIndependentNetworkEvidence(parseCanonical(rawNetwork),{...expected,environmentId:evidence.runtime.environmentId})
- return {...proof,...source,admissionBinding:'signed-scope-only',physicalRuntimeVerified:false}
+ return {...proof,...source,operatorApprovalId:evidence.operator.approvalId,admissionBinding:'signed-scope-only',physicalRuntimeVerified:false}
 }
 export function validateExternalTrustRoot(trust,expected,now=Date.now()){
  exact(trust,['kind','candidateSha','candidateTree','runId','environmentId',
@@ -182,6 +182,27 @@ export function loadExternallyInstalledTrust(root,path,expected){
  return validateExternalTrustRoot(parseCanonical(readFileSync(real,'utf8')),expected)
 }
 
+export function consumeOneShotOperatorLease(root,leaseDir,approvalId,runId,candidateSha){
+ need(/^[a-f0-9-]{36}$/.test(approvalId)&&/^[a-z0-9-]{8,32}$/.test(runId)&&SHA.test(candidateSha),
+  'LEASE_SCOPE_INVALID')
+ need(typeof leaseDir==='string'&&isAbsolute(leaseDir),'PRIVATE_LEASE_DIR_REQUIRED')
+ let dir
+ try{dir=realpathSync(leaseDir)}catch{fail('PRIVATE_LEASE_DIR_UNAVAILABLE')}
+ const rel=relative(realpathSync(root),dir),st=lstatSync(dir)
+ need(dir===leaseDir&&(rel.startsWith('..'+sep)||isAbsolute(rel))&&st.isDirectory()&&
+  !st.isSymbolicLink()&&st.uid===process.getuid()&&(st.mode&0o777)===0o700,
+  'PRIVATE_LEASE_DIR_NOT_ISOLATED')
+ const leaseHash=createHash('sha256').update([approvalId,runId,candidateSha].join(':')).digest('hex')
+ const file=resolve(dir,'admission-'+leaseHash+'.consumed')
+ let fd
+ try{fd=openSync(file,'wx',0o600)}catch{fail('OPERATOR_APPROVAL_ALREADY_CONSUMED')}
+ try{
+  writeSync(fd,JSON.stringify({approvalId,runId,candidateSha,consumedAt:Date.now()}))
+  fsyncSync(fd)
+ }finally{closeSync(fd)}
+ return {oneShotReserved:true}
+}
+
 export function requireConnectedAdmission(root,packet){
  const loc={
   review:process.env.DAWNEY_ADMISSION_SOURCE_PACKET,
@@ -201,5 +222,7 @@ export function requireConnectedAdmission(root,packet){
  const proof=verifyAdmissionFromPrivateFiles(root,packet,loc,{
   review:trust.review,runtime:trust.runtime,operator:trust.operator
  },trust.environmentId)
- return proof
+ consumeOneShotOperatorLease(root,process.env.DAWNEY_ADMISSION_LEASE_DIR,
+  proof.operatorApprovalId,packet.runId,packet.combinedSha)
+ return {...proof,operatorApprovalId:undefined,oneShotReserved:true}
 }
