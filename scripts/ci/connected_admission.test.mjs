@@ -14,17 +14,17 @@ const sha=H('a'),tree=H('b'),webTree=H('c'),runId='synthetic-run-011'
 const now=Date.now(),reviewId='11111111-1111-4111-8111-111111111111',approvalId='22222222-2222-4222-8222-222222222222'
 const environmentId='isolated-run-011'
 const expected={sha,tree,webTree,runId}
-const review=()=>({kind:'ASTRA011-INDEPENDENT-SOURCE-v1',...expected,issuedAt:now-60000,expiresAt:now+600000,reviewId,qualificationRun:12345})
+const review=()=>({kind:'ASTRA011-INDEPENDENT-SOURCE-v1',...expected,issuedAt:now-60000,expiresAt:now+600000,reviewId,qualificationRun:12345,qualificationDigest:D('d')})
 const runtime=()=>({kind:'ASTRA011-INDEPENDENT-RUNTIME-v1',...expected,issuedAt:now-50000,expiresAt:now+500000,environmentId,observationDigest:D('d'),networkEvidenceDigest:D('e'),
  components:{postgres17:true,migrations23:true,gotrue:true,postgrest:true,storage:true,mailpit:true,tls:true,loopbackDns:true,denyEgress:true,chromium:true,independentCleanup:true}})
-const owner=(r=runtime())=>({kind:'ASTRA011-OWNER-OPERATOR-v1',...expected,issuedAt:now-10000,expiresAt:now+300000,approvalId,environmentId,reviewId,runtimeDigest:createHash('sha256').update(JSON.stringify(r)).digest('hex'),allowedScenario:'isolated-synthetic-28-cases',oneShot:true})
+const owner=(r=runtime())=>({kind:'ASTRA011-OWNER-OPERATOR-v1',...expected,issuedAt:now-10000,expiresAt:now+300000,approvalId,environmentId,reviewId,runtimeDigest:createHash('sha256').update(JSON.stringify(r)).digest('hex'),allowedScenario:'isolated-synthetic-28-cases',oneShot:true,qualificationDigest:D('d')})
 const complete=()=>{const r=runtime();return {review:review(),runtime:r,operator:owner(r)}}
 const reject=(name,change,err)=>test(name,()=>{const s=complete();change(s);assert.throws(()=>validateAdmission(s,expected,now),new RegExp(err))})
 test('three scoped independently signed claim types are required and never imply scenario execution',()=>{
  const r=validateAdmission(complete(),expected,now)
  assert.equal(r.connectedExecuted,false)
  assert.equal(r.physicalRuntimeVerified,false)
- assert.equal(ADMISSION_FILES.length,5)
+ assert.equal(ADMISSION_FILES.length,14)
 })
 reject('source SHA substitution',p=>p.review.sha=H('f'),'SCOPE_MISMATCH')
 reject('candidate tree substitution',p=>p.operator.tree=H('f'),'SCOPE_MISMATCH')
@@ -133,14 +133,6 @@ test('network observation replay is STOP',()=>{
  assert.throws(()=>validateIndependentNetworkEvidence(p,{...expected,environmentId},now),/STALE_NETWORK_OBSERVATION/)
 })
 
-test('private exclusive operator lease can be consumed exactly once; concurrent/replay refusal',()=>{
- const tmp=mkdtempSync(join(tmpdir(),'astra011-lease-'))
- const root=join(tmp,'source'),privateDir=join(tmp,'private')
- try{
-  mkdirSync(root,{mode:0o700});mkdirSync(privateDir,{mode:0o700})
-  const first=consumeOneShotOperatorLease(root,privateDir,approvalId,runId,sha)
-  assert.equal(first.oneShotReserved,true)
-  assert.throws(()=>consumeOneShotOperatorLease(root,privateDir,approvalId,runId,sha),/OPERATOR_APPROVAL_ALREADY_CONSUMED/)
-  assert.throws(()=>consumeOneShotOperatorLease(root,root,approvalId,runId,sha),/PRIVATE_LEASE_DIR_NOT_ISOLATED/)
- }finally{rmSync(tmp,{recursive:true,force:true})}
+test('legacy runner-owned lease can never authorize, including delete/reset replay',()=>{
+ assert.throws(()=>consumeOneShotOperatorLease(),/PRIVILEGED_RESERVATION_SERVICE_REQUIRED/)
 })
