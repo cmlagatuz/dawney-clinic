@@ -53,7 +53,7 @@ function exact(o,keys){must(o&&typeof o==='object'&&!Array.isArray(o)&&same(Obje
 export function verifyReview(envelope,publicKey,scope,requireRuntime=false){
  exact(envelope,['payload','signature'])
  must(typeof envelope.payload==='string'&&typeof envelope.signature==='string'&&/^[a-f0-9]{128}$/.test(envelope.signature),'BAD_SIGNATURE_FORMAT')
- const key=createPublicKey(publicKey)
+ const key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey)
  must(key.asymmetricKeyType==='ed25519'&&verify(null,Buffer.from(envelope.payload),key,Buffer.from(envelope.signature,'hex')),'INDEPENDENT_REVIEW_MISSING')
  let p;try{p=JSON.parse(envelope.payload)}catch{fail('BAD_REVIEW_JSON')}
  must(JSON.stringify(p)===envelope.payload,'NONCANONICAL_REVIEW')
