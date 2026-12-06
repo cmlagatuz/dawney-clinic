@@ -89,11 +89,11 @@ function privateRead(root,path){
  return readFileSync(actual,'utf8')
 }
 export function validateIndependentObservations(o,expected,now=Date.now()){
- exact(o,['kind','sha','tree','runId','environmentId','observedAt','postgresMajor','migrationCount',
+ exact(o,['kind','sha','tree','webTree','runId','environmentId','observedAt','postgresMajor','migrationCount',
   'authHealth','postgrestHealth','storageHealth','mailpitHealth','tlsPeerSha256',
   'dnsAnswers','egressDenials','processIsolation','chromiumVersion','cleanupPlanSha256'])
  need(o.kind==='ASTRA011-ISOLATED-OBSERVATIONS-v1'&&o.sha===expected.sha&&
-  o.tree===expected.tree&&o.runId===expected.runId&&o.environmentId===expected.environmentId,
+  o.tree===expected.tree&&o.webTree===expected.webTree&&o.runId===expected.runId&&o.environmentId===expected.environmentId,
   'OBSERVATION_SCOPE_MISMATCH')
  need(Number.isSafeInteger(o.observedAt)&&o.observedAt<=now&&now-o.observedAt<300000,
   'STALE_RUNTIME_OBSERVATION')
