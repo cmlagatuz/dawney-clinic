@@ -1,0 +1,64 @@
+name: ASTRA-011 signed admission linkage (offline only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/connected_admission*'
+      - 'web/tests/connected/runtime-guard.mjs'
+      - 'docs/ASTRA011_RUNTIME_ADMISSION_HANDOFF.md'
+      - '.github/workflows/astra011-admission-offline.yml'
+permissions:
+  contents: read
+jobs:
+  independent-admission-regression:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/011-connected-admission-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Immutable parent, only 5 approved paths, no clinical or CLOUD runner changes
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          frozen=c352ede2ad6e0d829f257cf1474aef504eebb963
+          test "$(git rev-parse "$frozen^{tree}")" = 416c539a11bdfb1ba7a905e32b867740e4aecb2f
+          test "$(git merge-base "$frozen" HEAD)" = "$frozen"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          .github/workflows/astra011-admission-offline.yml
+          docs/ASTRA011_RUNTIME_ADMISSION_HANDOFF.md
+          scripts/ci/connected_admission.mjs
+          scripts/ci/connected_admission.test.mjs
+          web/tests/connected/runtime-guard.mjs
+          EOF
+          git diff --name-only "$frozen" HEAD | sort > "$RUNNER_TEMP/actual"
+          sort "$RUNNER_TEMP/expected" > "$RUNNER_TEMP/sorted"
+          diff -u "$RUNNER_TEMP/sorted" "$RUNNER_TEMP/actual"
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+          git diff --quiet "$frozen" HEAD -- supabase/migrations web/src web/package.json web/package-lock.json scripts/release web/tests/connected/run.mjs web/tests/connected/fault-controller.mjs
+      - name: Source syntax and external-admission negative/positive fixture tests
+        run: |
+          node --check scripts/ci/connected_admission.mjs
+          node --check web/tests/connected/runtime-guard.mjs
+          node --test scripts/ci/connected_admission.test.mjs
+      - name: Preserve historical runtime guard parser tests and refused hosted origin
+        run: node --test web/tests/connected/runtime-guard.test.mjs
+      - name: Preserve ASTRA-010 signed source qualification negative tests
+        run: node --test scripts/ci/candidate_qualification.test.mjs
+      - name: Native approved controller and focused browser contract tests, no connected run
+        run: |
+          node --test scripts/ci/connected_fault/node_controller.test.mjs
+          node --test web/tests/connected/fault-acceptance.test.mjs web/tests/connected/fault-controller.test.mjs web/tests/connected/receipt-id.test.mjs
+      - name: Explicit no admission claim
+        run: |
+          echo 'SIGNED ADMISSION PACKETS: NOT PROVIDED.'
+          echo 'ACTUAL ISOLATED FULL STACK: NOT AVAILABLE HERE; NOT EXECUTED.'
+          echo 'CONNECTED CASES: NOT RUN; clinical NO-GO.'
