@@ -198,7 +198,7 @@ export function loadIndependentlyAuthenticatedQualification(root,expected,source
  validateCollectorAttestation(attestation,trust,expected,now)
  const policy=parseCanonical(rawPolicy),snapshot=parseCanonicalEvidence(rawSnapshot)
  const qualified=validateAuthenticatedQualification(snapshot,policy,expected,now)
- const b1=snapshot.jobs.find(j=>j.context==='b1security')
+ const b1=snapshot.jobs.find(j=>j.context==='b1-node10')
  need(b1&&Number.isSafeInteger(b1.run.id),'QUALIFICATION_B1_JOB_MISSING')
  return {...qualified,qualificationDigest:trust.snapshotSha256,b1RunId:b1.run.id}
 }
