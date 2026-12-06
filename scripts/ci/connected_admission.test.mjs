@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,sign,createHash} from 'node:crypto'
-import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission,validateExternalTrustRoot,loadExternallyInstalledTrust} from './connected_admission.mjs'
+import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission,validateExternalTrustRoot,loadExternallyInstalledTrust,validateIndependentNetworkEvidence} from './connected_admission.mjs'
 import {verifySource} from '../../web/tests/connected/runtime-guard.mjs'
 import {execFileSync} from 'node:child_process'
 import {dirname,resolve} from 'node:path'
@@ -108,4 +108,24 @@ test('expired root trust is refused',()=>{
 })
 test('trust-root location absent is a STOP, not self-approval from environment',()=>{
  assert.throws(()=>loadExternallyInstalledTrust(process.cwd(),undefined,expected),/RUNNER_MUST_BE_NONROOT|EXTERNAL_TRUST_ROOT_REQUIRED/)
+})
+
+const networkEvidence=()=>({kind:'ASTRA011-NETWORK-EGRESS-v1',...expected,environmentId,
+ observedAt:now-1000,dnsAlias:'dawney-rc2-synthetic.supabase.co',ipv4Denied:true,ipv6Denied:true,
+ dnsDenied:true,proxyDenied:true,metadataDenied:true,firewallRulesSha256:D('f'),
+ isolatedNamespaceId:'isolated-namespace-011'})
+test('independently scoped network evidence shape is accepted offline only',()=>{
+ assert.equal(validateIndependentNetworkEvidence(networkEvidence(),{...expected,environmentId},now).liveNetworkVerifiedHere,false)
+})
+test('external network egress not denied is STOP',()=>{
+ const p=networkEvidence();p.ipv6Denied=false
+ assert.throws(()=>validateIndependentNetworkEvidence(p,{...expected,environmentId},now),/NETWORK_ISOLATION_EVIDENCE_MISSING/)
+})
+test('external network evidence from unrelated candidate tree is STOP',()=>{
+ const p=networkEvidence();p.tree=H('f')
+ assert.throws(()=>validateIndependentNetworkEvidence(p,{...expected,environmentId},now),/NETWORK_SCOPE_MISMATCH/)
+})
+test('network observation replay is STOP',()=>{
+ const p=networkEvidence();p.observedAt=now-1000000
+ assert.throws(()=>validateIndependentNetworkEvidence(p,{...expected,environmentId},now),/STALE_NETWORK_OBSERVATION/)
 })
