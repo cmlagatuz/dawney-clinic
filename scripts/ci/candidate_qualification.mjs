@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process'
-import {readFileSync} from 'node:fs'
-import {verify,createPublicKey} from 'node:crypto'
-import {resolve} from 'node:path'
+import {readFileSync,lstatSync} from 'node:fs'
+import {verify,createPublicKey,createHash} from 'node:crypto'
+import {resolve,relative,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 export const FROZEN='6a31457853d5c15db87e7af8d6a598d6de67b8cc'
 export const FROZEN_TREE='2e0c33c95bbe0fcb681ea3cc0f6a9529627d8e92'
@@ -50,11 +50,12 @@ export function inspect(expectedSha,expectedTree){
  return validate({sha:expectedSha,tree:expectedTree,frozen:FROZEN,frozenTree:FROZEN_TREE,clean:git('status','--porcelain','--untracked-files=all')==='',changed,ledger:raw,files,migrations,appSame:prior==='',flagsSame:prior==='',manifestSame:prior==='',guardSame:prior==='',ledgerSame:original?.sha===current?.sha})
 }
 function exact(o,keys){must(o&&typeof o==='object'&&!Array.isArray(o)&&same(Object.keys(o).sort(),keys.slice().sort()),'SCHEMA')}
-export function verifyReview(envelope,publicKey,scope,requireRuntime=false){
+export function verifyReview(envelope,publicKey,scope,trustedKeyFingerprint,requireRuntime=false){
  exact(envelope,['payload','signature'])
  must(typeof envelope.payload==='string'&&typeof envelope.signature==='string'&&/^[a-f0-9]{128}$/.test(envelope.signature),'BAD_SIGNATURE_FORMAT')
  const key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey)
- must(key.asymmetricKeyType==='ed25519'&&verify(null,Buffer.from(envelope.payload),key,Buffer.from(envelope.signature,'hex')),'INDEPENDENT_REVIEW_MISSING')
+ must(key.asymmetricKeyType==='ed25519'&&/^[a-f0-9]{64}$/.test(trustedKeyFingerprint||'')&&createHash('sha256').update(key.export({type:'spki',format:'der'})).digest('hex')===trustedKeyFingerprint,'UNTRUSTED_REVIEWER_KEY')
+ must(verify(null,Buffer.from(envelope.payload),key,Buffer.from(envelope.signature,'hex')),'INDEPENDENT_REVIEW_MISSING')
  let p;try{p=JSON.parse(envelope.payload)}catch{fail('BAD_REVIEW_JSON')}
  must(JSON.stringify(p)===envelope.payload,'NONCANONICAL_REVIEW')
  exact(p,['version','sha','tree','frozen','frozenTree','reviewer','issued','expires','current','historical','native','runtime','workflowMatrix'])
@@ -73,5 +74,20 @@ export function verifyReview(envelope,publicKey,scope,requireRuntime=false){
  return {sourceReviewed:true,runtimeProven:false,admission:false}
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- try{must(process.argv.length===5&&process.argv[2]==='source','USAGE');console.log(JSON.stringify(inspect(process.argv[3],process.argv[4])))}catch(e){console.error(e.message);process.exitCode=1}
+ try{
+  const mode=process.argv[2]
+  must((mode==='source'&&process.argv.length===5)||(mode==='review'&&process.argv.length===7),'USAGE')
+  const scope=inspect(process.argv[3],process.argv[4])
+  if(mode==='source')console.log(JSON.stringify({...scope,independentApproval:'NOT_PRESENT'}))
+  else{
+   const approval=resolve(process.argv[5]),pub=resolve(process.argv[6])
+   for(const p of [approval,pub]){
+    const rel=relative(process.cwd(),p)
+    must(isAbsolute(p)&&rel.startsWith('..')&&!lstatSync(p).isSymbolicLink(),'EXTERNAL_APPROVAL_PATH_REQUIRED')
+   }
+   const fingerprint=process.env.DAWNEY_TRUSTED_REVIEWER_SPKI_SHA256
+   const proof=verifyReview(JSON.parse(readFileSync(approval,'utf8')),readFileSync(pub,'utf8'),scope,fingerprint)
+   console.log(JSON.stringify({...scope,...proof,connectedAuthorized:false,operatorAdmission:false}))
+  }
+ }catch(e){console.error(e.message);process.exitCode=1}
 }
