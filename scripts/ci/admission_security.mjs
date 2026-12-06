@@ -26,6 +26,8 @@ function outside(root,path){
 export function readAnchoredFile(root,path,{custody='private',maxBytes=16*1024*1024,afterDirectories}={}){
  outside(root,path)
  must(process.platform==='linux','LINUX_OPENAT_REQUIRED')
+ const original=lstatSync(path)
+ must(original.isFile()&&!original.isSymbolicLink(),'EXTERNAL_FILE_INVALID')
  const seg=path.split('/').filter(Boolean)
  must(seg.length>0&&seg.every(x=>x!=='.'&&x!=='..'),'EXTERNAL_ABSOLUTE_PATH_REQUIRED')
  const flags=C.O_RDONLY|C.O_DIRECTORY|C.O_NOFOLLOW
@@ -50,7 +52,7 @@ export function readAnchoredFile(root,path,{custody='private',maxBytes=16*1024*1
   if(typeof afterDirectories==='function')afterDirectories() // offline race fixture only
   fileFd=openSync('/proc/self/fd/'+dirFd+'/'+seg.at(-1),C.O_RDONLY|C.O_NOFOLLOW)
   const st=fstatSync(fileFd)
-  must(st.isFile()&&st.size<=maxBytes,'EXTERNAL_FILE_INVALID')
+  must(st.isFile()&&st.size<=maxBytes&&equalStat(st,original),'EXTERNAL_FILE_REPLACED')
   if(custody==='trust')must(st.uid===0&&(st.mode&0o222)===0,'EXTERNAL_TRUST_NOT_PROTECTED')
   else {
    must(st.uid===process.getuid()&&(st.mode&0o777)===0o600,'PRIVATE_EVIDENCE_PERMISSIONS')
@@ -200,4 +202,12 @@ export function validateCollectorAttestation(attestation,trust,expected,now=Date
   Number.isSafeInteger(attestation.expiresAt)&&attestation.expiresAt>now&&
   attestation.expiresAt-attestation.issuedAt<=1800000,'QUALIFICATION_COLLECTOR_SIGNATURE_STALE')
  return true
+}
+
+export function parseCanonicalEvidence(raw){
+ must(typeof raw==='string'&&Buffer.byteLength(raw)<=16*1024*1024,'QUALIFICATION_EVIDENCE_TOO_LARGE')
+ let data
+ try{data=JSON.parse(raw)}catch{deny('QUALIFICATION_EVIDENCE_NOT_JSON')}
+ must(JSON.stringify(data)===raw,'QUALIFICATION_EVIDENCE_NONCANONICAL')
+ return data
 }
