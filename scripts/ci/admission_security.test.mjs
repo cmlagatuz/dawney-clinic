@@ -34,7 +34,7 @@ const report=(p=policy())=>({
  kind:'ASTRA012-GITHUB-API-EVIDENCE-v1',repository:p.repository,sha:p.sha,tree:p.tree,runId:p.runId,
  collectedAt:now-1000,jobs:p.jobs.map(j=>{
  const stamp=new Date(now-3000).toISOString()
- const log=`# tests ${j.tests}\n# pass ${j.pass}\n# fail ${j.fail}\n# skipped 0\n`+
+ const log=(['b1-reservation10','b1-collector6'].includes(j.context)?`Ran ${j.tests} tests in 0.001s\nOK\n`:`# tests ${j.tests}\n# pass ${j.pass}\n# fail ${j.fail}\n# skipped 0\n`)+
   (j.context==='mixed39'?'not ok 33 - all callable scenarios have closed diagnostic stages and reject foreign stages\n    28 !== 26\n':'')
  return {context:j.context,commit:{sha:j.sourceSha,tree:j.sourceTree},
    log,logSha256:digest(log),
@@ -46,9 +46,9 @@ const report=(p=policy())=>({
     steps:[{name:j.stepName,status:'completed',conclusion:'success'}]}}
  })})
 const validate=(p=policy(),e=report(p))=>validateAuthenticatedQualification(e,p,expected,now)
-test('offline synthetic 14 exact qualification contexts including historical, current, mixed and PG17 are accepted structurally',()=>{
+test('offline synthetic 16 exact qualification contexts including historical, current, mixed and PG17 are accepted structurally',()=>{
  const p=policy(),e=report(p)
- assert.equal(REQUIRED_QUALIFICATION_CONTEXTS.length,14)
+ assert.equal(REQUIRED_QUALIFICATION_CONTEXTS.length,16)
  assert.equal(validate(p,e).connectedExecuted,false)
 })
 test('wrong candidate SHA, tree and unrelated job always BLOCK',()=>{
