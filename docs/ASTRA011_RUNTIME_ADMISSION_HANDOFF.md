@@ -28,6 +28,11 @@ A distinct privileged host administrator installs `DAWNEY_ADMISSION_TRUST_ROOT` 
 
 **No actual admission packet, signing, connected browser request, sandbox start or application mutation was performed.** Source unit tests use ephemeral signer keys and synthetic observation fixtures **only**.
 
+
+### Durable one-shot approval reservation (not connected execution)
+
+Before `verifySource` can return the successor branch to the runner, it requires `DAWNEY_ADMISSION_LEASE_DIR`: an existing, exact canonical 0700 directory owned by the isolated non-root runner and outside checkout. After ALL three independent signatures, root-installed trust source, external runtime and network observations validate, `consumeOneShotOperatorLease` makes a SHA-256-scoped `admission-*.consumed` file using exclusive atomic `O_EXCL` (`wx`), mode 0600, writes the approval/run/candidate identity and fsyncs. The same approval cannot be replayed by another process or subsequent attempt while its lease file persists; an unknown outcome consumes authority, requiring separate new operator approval. The lease directory must be on durable private storage for the entire run; deleting/replacing it is a privileged host operation outside runner control, and host operators must treat deletion as STOP rather than permission to reuse the signed approval. A green unit test of this contract is not evidence that an actual isolated host has such trusted storage.
+
 ## Observed free environment feasibility, 6 December 2026
 
 Tested the current task container **without starting any runtime or contacting a provider**:
