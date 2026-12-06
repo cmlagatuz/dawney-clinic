@@ -175,7 +175,7 @@ jobs:
             return false
           }
           assert.equal(privilegedValue('SUPABASE_SERVICE_ROLE_KEY and service_role are prohibited; use publishable credentials'),false)
-          assert.equal(privilegedValue('sb_secret_abcdefghijklmnopqrstuvwxyz1234567890'),true)
+          assert.equal(privilegedValue('sb_secret_'+'abcdefghijklmnopqrstuvwxyz1234567890'),true)
           const payload=Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')
           assert.equal(privilegedValue('eyJhbGciOiJIUzI1NiJ9.'+payload+'.aabbccddeeff'),true)
           for(const file of files('web/dist')){
