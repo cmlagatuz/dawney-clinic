@@ -58,7 +58,7 @@ jobs:
           node --check scripts/ci/admission_security.mjs
           node --check scripts/ci/connected_admission.mjs
           node --check scripts/ci/admission_security.test.mjs
-          python3 -B -m py_compile scripts/ci/qualification_collector.py scripts/ci/privileged_reservation_service.py
+          python3 -B -c "import ast,pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in ('scripts/ci/qualification_collector.py','scripts/ci/privileged_reservation_service.py')]"
       - name: Synthetic signed independent GitHub transcript, race/custody and role negatives
         run: node --test scripts/ci/admission_security.test.mjs
       - name: Privileged reservation simulated atomicity/crash/reset negatives (no root host)
