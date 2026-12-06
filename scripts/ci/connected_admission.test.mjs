@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,sign,createHash} from 'node:crypto'
-import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES} from './connected_admission.mjs'
+import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission} from './connected_admission.mjs'
+import {verifySource} from '../../web/tests/connected/runtime-guard.mjs'
+import {execFileSync} from 'node:child_process'
+import {dirname,resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 const H=x=>x.repeat(40),D=x=>x.repeat(64)
 const sha=H('a'),tree=H('b'),webTree=H('c'),runId='synthetic-run-011'
 const now=Date.now(),reviewId='11111111-1111-4111-8111-111111111111',approvalId='22222222-2222-4222-8222-222222222222'
@@ -63,3 +67,20 @@ test('missing trusted fingerprint refuses self-generated signature',()=>assert.t
 test('replaced signature refuses',()=>{const x=envelope('{}');x.signature='a'.repeat(128);assert.throws(()=>verifyEnvelope(x,publicKey.export({type:'spki',format:'pem'}),fingerprint),/SIGNATURE_INVALID/)})
 test('forged canonical duplicate key refused even if signed by offline fixture',()=>{const raw='{"a":1,"a":2}';assert.throws(()=>parseCanonical(raw),/DUPLICATE_OR_NONCANONICAL_JSON/)})
 test('unsigned key substitution refuses',()=>{const other=generateKeyPairSync('ed25519');assert.throws(()=>verifyEnvelope(envelope('{}'),other.publicKey.export({type:'spki',format:'pem'}),fingerprint),/UNTRUSTED_SIGNER/)})
+
+test('actual clean candidate Git checkout passes only candidate-specific SHA/tree source inspection',()=>{
+ const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..')
+ const git=(...a)=>execFileSync('git',a,{cwd:root,encoding:'utf8'}).trim()
+ const head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),web=git('rev-parse','HEAD:web')
+ const p={combinedSha:head,webTree:web}
+ assert.equal(verifySourceForAdmission(root,head,tree,p).migrations,23)
+ assert.throws(()=>verifySourceForAdmission(root,head,'f'.repeat(40),p),/CHECKOUT_SOURCE_MISMATCH/)
+ assert.throws(()=>verifySourceForAdmission(root,head,tree,{...p,webTree:'f'.repeat(40)}),/PACKET_SOURCE_MISMATCH/)
+ const originalSource=process.env.DAWNEY_ADMISSION_SOURCE_PACKET
+ try{
+  delete process.env.DAWNEY_ADMISSION_SOURCE_PACKET
+  assert.throws(()=>verifySource(root,p),/BLOCKED: unauthorized source delta/)
+ }finally{
+  if(originalSource!==undefined)process.env.DAWNEY_ADMISSION_SOURCE_PACKET=originalSource
+ }
+})
