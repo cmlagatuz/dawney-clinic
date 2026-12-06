@@ -18,6 +18,25 @@ The historical `scripts/release/rc2_operator_preflight.py` deliberately checks e
 
 A trusted external reviewer creates an Ed25519 signature over the **exact canonical JSON** payload, with exact schema `version, sha, tree, frozen, frozenTree, reviewer, issued, expires, current, historical, native, runtime, workflowMatrix`. `version` is `ASTRA010-v1`, `workflowMatrix` is `ASTRA010-MATRIX-v1`; expiry is bounded to 24 hours. `current={count:342,status:'success',run:<actual reviewed job run ID>}` and `historical={count:314,status:'success',sha:'8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b',run:<independently reviewed workflow run ID>}`. The signed `runtime` fields are `pg17,auth,postgrest,storage,tls,egressDenied,freshSession,cleanup,ownerAuthorization`, each strictly Boolean. Signer must independently verify GitHub results, source/candidate SHA/tree and physical isolated runtime evidence before signing. The script checks signature, canonical encoding, exact keys, timing and fields; it **never creates the signature, never acquires a signing private key, never connects to provider or grants admission**. No production target, hosted connection or clinical egress permitted. Even a well-formed signed review returns `admission:false` and `runtimeProven:false`: separate operator/PM approval is still mandatory. Unit tests use ephemeral disposable keypairs, and cannot constitute an actual reviewer signature.
 
+
+#### External reviewer invocation (NOT executed by automated CI)
+
+Read-only source qualification on an exact checkout:
+
+```sh
+node scripts/ci/candidate_qualification.mjs source EXACT_GITHUB_HEAD_SHA EXACT_GITHUB_TREE_SHA
+```
+
+After the PM has independently enrolled an Ed25519 reviewer key (SHA-256 of its DER SubjectPublicKeyInfo) through a **trusted external channel**, set `DAWNEY_TRUSTED_REVIEWER_SPKI_SHA256` from that channel, not from the candidate or approval JSON. Place the signed review packet and reviewer public key in a separately controlled directory **outside the working tree**:
+
+```sh
+DAWNEY_TRUSTED_REVIEWER_SPKI_SHA256=TRUSTED_EXTERNAL_64_HEX_FINGERPRINT \
+ node scripts/ci/candidate_qualification.mjs review EXACT_GITHUB_HEAD_SHA EXACT_GITHUB_TREE_SHA \
+ /private/reviewer/review.json /private/reviewer/reviewer-public.pem
+```
+
+The reviewer packet is `{"payload":"<canonical JSON string>","signature":"<128 lowercase Ed25519 signature hex>"}`, signed over the exact UTF-8 bytes of `payload`. A locally generated test key, attacker-selected public key, absent external fingerprint, tampered signed identity, duplicate canonical JSON field or expired review is rejected. The command returns **source-review evidence only**, always `operatorAdmission:false`. It must never independently promote runtime readiness, even if the separately signed runtime Boolean claims all read true. Physical evidence, target segregation and owner approval must be reviewed outside this preflight.
+
 ### Mandatory named-workflow applicability matrix — ASTRA010-MATRIX-v1
 
 | Workflow/check | Candidate head required? | Applicability and actual-claim constraint |
