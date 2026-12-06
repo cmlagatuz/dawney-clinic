@@ -112,7 +112,7 @@ export function validateQualificationPolicy(policy,expected){
   const req=REQUIRED_QUALIFICATION_CONTEXTS[i],p=policy.jobs[i]
   keys(p,['context','sourceSha','sourceTree','workflowId','workflowPath','workflowName','jobName','stepName','runId','runAttempt','jobId','tests','pass','fail','skipped'])
   must(p.context===req.id&&p.sourceSha===(req.scope==='candidate'?expected.sha:historical[req.scope])&&
-   H.test(p.sourceTree)&&p.tests===(req.id==='b1security'?p.tests:req.tests)&&
+   p.sourceTree===(req.scope==='candidate'?expected.tree:req.scope==='rc2'?'672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7':'d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f')&&p.tests===(req.id==='b1security'?p.tests:req.tests)&&
    p.pass===(req.id==='b1security'?p.pass:req.pass)&&p.fail===req.fail&&p.skipped===0,
    'QUALIFICATION_CONTEXT_OR_COUNTS')
   if(req.id==='b1security')must(Number.isSafeInteger(p.tests)&&p.tests>=20&&p.pass===p.tests,'QUALIFICATION_B1_COUNT')
@@ -176,4 +176,28 @@ export function validateAuthenticatedQualification(snapshot,policy,expected,now=
   tapSummary(j.log,p)
  }
  return {independentlySignedGitHubEvidenceValidated:true,offline:true,connectedExecuted:false}
+}
+
+export function validateQualificationTrust(trust,expected,sourceTrust,now=Date.now()){
+ keys(trust,['kind','sha','tree','runId','collectorKeyFp','collectorId','policySha256','snapshotSha256','expiresAt'])
+ must(trust.kind==='ASTRA012-EXTERNAL-GITHUB-COLLECTOR-TRUST-v1'&&
+  trust.sha===expected.sha&&trust.tree===expected.tree&&trust.runId===expected.runId&&
+  D.test(trust.collectorKeyFp)&&D.test(trust.policySha256)&&D.test(trust.snapshotSha256)&&
+  typeof trust.collectorId==='string'&&/^[a-z0-9-]{8,64}$/.test(trust.collectorId)&&
+  ![sourceTrust.review,sourceTrust.runtime,sourceTrust.operator].includes(trust.collectorKeyFp),
+  'QUALIFICATION_COLLECTOR_ENROLLMENT_INVALID')
+ must(Number.isSafeInteger(trust.expiresAt)&&trust.expiresAt>now&&trust.expiresAt-now<=86400000,'QUALIFICATION_COLLECTOR_TRUST_EXPIRED')
+ return trust
+}
+export function validateCollectorAttestation(attestation,trust,expected,now=Date.now()){
+ keys(attestation,['kind','sha','tree','runId','collectorId','policySha256','snapshotSha256','issuedAt','expiresAt'])
+ must(attestation.kind==='ASTRA012-GITHUB-COLLECTOR-ATTESTATION-v1'&&
+  attestation.sha===expected.sha&&attestation.tree===expected.tree&&
+  attestation.runId===expected.runId&&attestation.collectorId===trust.collectorId&&
+  attestation.policySha256===trust.policySha256&&attestation.snapshotSha256===trust.snapshotSha256,
+  'QUALIFICATION_COLLECTOR_SIGNATURE_SCOPE')
+ must(Number.isSafeInteger(attestation.issuedAt)&&attestation.issuedAt<=now&&
+  Number.isSafeInteger(attestation.expiresAt)&&attestation.expiresAt>now&&
+  attestation.expiresAt-attestation.issuedAt<=1800000,'QUALIFICATION_COLLECTOR_SIGNATURE_STALE')
+ return true
 }
