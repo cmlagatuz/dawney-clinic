@@ -19,6 +19,7 @@ import {assertFinanceUnavailable,waitForDownstreamReady,assertSettledPresentatio
 import {FAULT_IDS,faultResultRows,acceptedConnectedFaultAdapter,clinicalUncertainBrowser,controlledLateBrowser} from './fault-acceptance.mjs'
 import {loadFaultOperatorPacket,createFaultController,assertBrowserAuthCorrelation,authorizeObservedBrowserNonce,verifySignedHeldReadiness} from './fault-controller.mjs'
 import {withFaultChromium} from './fault-chromium.mjs'
+import {runHeldWithSignedCleanup} from './held-cleanup.mjs'
 const root=fileURLToPath(new URL('../../../',import.meta.url))
 const web=resolve(root,'web')
 const q=JSON.stringify
@@ -205,10 +206,14 @@ async function run(id,fn){
  activeCase=id;activeDiagnostic=createCaseDiagnostic(id)
  try{await fn();results.push({id,status:'PASS_BROWSER'});console.log(id+': PASS_BROWSER')}
  catch(e){
-  const caseBlocked=e?.blocked===true
-  blocked=blocked||caseBlocked;failed=failed||!caseBlocked
+  const cleanupBlocked=e?.cleanupStatus==='BLOCKED'
+  const caseBlocked=e?.originalStatus==='FAIL'?false:
+    e?.originalStatus==='BLOCKED'?true:e?.blocked===true
+  blocked=blocked||caseBlocked||cleanupBlocked;failed=failed||!caseBlocked
   results.push({id,status:caseBlocked?'BLOCKED':'FAIL',reason:caseBlocked?'local runtime dependency unavailable':'browser assertion failed; inspect isolated runtime privately',
-   ...(!caseBlocked?{diagnostic:activeDiagnostic.failure(e)}:{})})
+   ...(cleanupBlocked?{cleanup:{status:'BLOCKED',reason:'independent signed fixture disposition unverified; STOP and escalate to operator'}}:{}),
+   ...(!caseBlocked?{diagnostic:activeDiagnostic.failure(e?.cause??e)}:{})})
+  if(cleanupBlocked)console.error(id+': STOP: independent signed held cleanup unverified; operator escalation required')
   console.error(id+': '+(caseBlocked?'BLOCKED':'FAIL')+' (no raw browser data logged)')
  }
  finally{await report();activeDiagnostic=undefined;activeCase=undefined}
@@ -958,10 +963,15 @@ try{
     await u.go('/app/clinical')
     await u.wait('!document.querySelector(".clinical-encounter-editor")')
    }}
-  await faultBrowser(async u=>controlledLateBrowser({
-   u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor
-  }))
-  await adapter.verifyCleanedControls(identity)
+  await runHeldWithSignedCleanup({
+   identity,
+   journey:()=>faultBrowser(async u=>controlledLateBrowser({
+    u,adapter,signIn,clinical,identity,mark,verifyBrowserActor:verifyFaultActor
+   })),
+   // Execute only AFTER faultBrowser finally has closed its Chromium profile.
+   // ASTRA's controller requires independently Ed25519-signed disposition.
+   verifyCleanup:scope=>adapter.verifyCleanedControls(scope)
+  })
  })
 
 } catch {failed=true;console.error('FAIL: connected runner build/runtime error; no raw data logged')}
