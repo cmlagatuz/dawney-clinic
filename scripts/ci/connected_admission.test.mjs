@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,sign,createHash} from 'node:crypto'
-import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission,validateExternalTrustRoot,loadExternallyInstalledTrust,validateIndependentNetworkEvidence} from './connected_admission.mjs'
+import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission,validateExternalTrustRoot,loadExternallyInstalledTrust,validateIndependentNetworkEvidence,consumeOneShotOperatorLease} from './connected_admission.mjs'
 import {verifySource} from '../../web/tests/connected/runtime-guard.mjs'
 import {execFileSync} from 'node:child_process'
 import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {mkdtempSync,mkdirSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 const H=x=>x.repeat(40),D=x=>x.repeat(64)
 const sha=H('a'),tree=H('b'),webTree=H('c'),runId='synthetic-run-011'
 const now=Date.now(),reviewId='11111111-1111-4111-8111-111111111111',approvalId='22222222-2222-4222-8222-222222222222'
@@ -128,4 +131,16 @@ test('external network evidence from unrelated candidate tree is STOP',()=>{
 test('network observation replay is STOP',()=>{
  const p=networkEvidence();p.observedAt=now-1000000
  assert.throws(()=>validateIndependentNetworkEvidence(p,{...expected,environmentId},now),/STALE_NETWORK_OBSERVATION/)
+})
+
+test('private exclusive operator lease can be consumed exactly once; concurrent/replay refusal',()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'astra011-lease-'))
+ const root=join(tmp,'source'),privateDir=join(tmp,'private')
+ try{
+  mkdirSync(root,{mode:0o700});mkdirSync(privateDir,{mode:0o700})
+  const first=consumeOneShotOperatorLease(root,privateDir,approvalId,runId,sha)
+  assert.equal(first.oneShotReserved,true)
+  assert.throws(()=>consumeOneShotOperatorLease(root,privateDir,approvalId,runId,sha),/OPERATOR_APPROVAL_ALREADY_CONSUMED/)
+  assert.throws(()=>consumeOneShotOperatorLease(root,root,approvalId,runId,sha),/PRIVATE_LEASE_DIR_NOT_ISOLATED/)
+ }finally{rmSync(tmp,{recursive:true,force:true})}
 })
