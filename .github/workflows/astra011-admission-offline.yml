@@ -49,20 +49,20 @@ jobs:
           node --check scripts/ci/connected_admission.mjs
           node --check web/tests/connected/runtime-guard.mjs
           node --test scripts/ci/connected_admission.test.mjs
-      - name: Runtime guard compatible parser tests (one frozen 26-vs-28 case excluded transparently)
-        run: node --test --test-name-pattern='^(?!all callable scenarios have closed diagnostic stages and reject foreign stages$)' web/tests/connected/runtime-guard.test.mjs
-      - name: Reproduce and classify unchanged historical 26-vs-28 diagnostic FAILURE
+      - name: Reproduce historic unchanged diagnostic results — 38 pass, 1 known FAIL (26 vs 28)
         shell: bash
         run: |
           set -euo pipefail
           set +e
-          node --test --test-name-pattern='^all callable scenarios have closed diagnostic stages and reject foreign stages$' web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/historical-diagnostic.log" 2>&1
+          node --test web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/historical-diagnostic.log" 2>&1
           rc=$?
           set -e
           test "$rc" -ne 0
+          grep -F '# tests 39' "$RUNNER_TEMP/historical-diagnostic.log"
+          grep -F '# pass 38' "$RUNNER_TEMP/historical-diagnostic.log"
+          grep -F '# fail 1' "$RUNNER_TEMP/historical-diagnostic.log"
           grep -F '28 !== 26' "$RUNNER_TEMP/historical-diagnostic.log"
-          grep -F 'not ok' "$RUNNER_TEMP/historical-diagnostic.log"
-          echo 'HISTORICAL_DIAGNOSTIC_FAILED: 28 !== 26, not a PASS.'
+          echo 'NOT PASS: historical 26-vs-28 runner diagnostic remains an independently documented refusal.'
       - name: Preserve ASTRA-010 signed source qualification negative tests
         run: node --test scripts/ci/candidate_qualification.test.mjs
       - name: Native approved controller and focused browser contract tests, no connected run
