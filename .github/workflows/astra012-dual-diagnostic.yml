@@ -1,0 +1,88 @@
+name: ASTRA-012 dual-context diagnostic (offline only)
+on:
+  pull_request:
+    paths:
+      - 'web/tests/connected/runtime-guard-current-diagnostic.test.mjs'
+      - '.github/workflows/astra012-dual-diagnostic.yml'
+      - 'docs/ASTRA012_QUALIFICATION_HOST_READINESS.md'
+permissions:
+  contents: read
+jobs:
+  dual-context:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/012-diagnostic-host-readiness-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact source contexts and additive-only boundary
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=920cbb4a8e3c5d849e271b8a809c56c58ff1c55a
+          hist=b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse "$base^{tree}")" = 46bd69933ff250f81c7123174634f9ce1a5a60e8
+          test "$(git merge-base "$base" HEAD)" = "$base"
+          test "$(git rev-parse "$hist^{tree}")" = d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f
+          test "$(git rev-parse "$hist:web/tests/connected/runtime-guard.test.mjs")" = 6f56a9066a8b764f2fcddccb9021cccc3f6c0371
+          test "$(git rev-parse "$hist:web/tests/connected/case-diagnostics.mjs")" = a00f6e9f4c5ece1d105c035cd89e8da43ad42660
+          test "$(git rev-parse "$hist:web/tests/connected/run.mjs")" = 6b7bdceb44667169dbd4ff2a4dfb33bbc3818ba2
+          test "$(git rev-parse "$hist:web/tests/connected/runtime-guard.mjs")" = 65be07355a36f86aadba0e4592ba0ef64cd456cd
+          test "$(git rev-parse HEAD:web/tests/connected/runtime-guard.test.mjs)" = 6f56a9066a8b764f2fcddccb9021cccc3f6c0371
+          test "$(git rev-parse HEAD:web/tests/connected/case-diagnostics.mjs)" = 36201c3301028ebc5f0606800bb2f490d22236d7
+          test "$(git rev-parse HEAD:web/tests/connected/run.mjs)" = 81f61ee82e2ec0c0972bdd1a7813bb49446fa00b
+          test "$(git rev-parse HEAD:web/tests/connected/runtime-guard.mjs)" = aaf9985c2f8525f6334ef2b07cee7cc4bd3d9431
+          cat > "$RUNNER_TEMP/astra012-expected" <<'EOF'
+          .github/workflows/astra012-dual-diagnostic.yml
+          docs/ASTRA012_QUALIFICATION_HOST_READINESS.md
+          web/tests/connected/runtime-guard-current-diagnostic.test.mjs
+          EOF
+          git diff --name-only "$base" HEAD | sort > "$RUNNER_TEMP/astra012-actual"
+          diff -u "$RUNNER_TEMP/astra012-expected" "$RUNNER_TEMP/astra012-actual"
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+      - name: Frozen 26-scenario original full 39-test context
+        run: |
+          set -euo pipefail
+          hist=b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7
+          dir="$RUNNER_TEMP/astra012-historical"
+          git worktree add --detach "$dir" "$hist"
+          trap 'git worktree remove --force "$dir"' EXIT
+          test "$(git -C "$dir" rev-parse HEAD)" = "$hist"
+          (cd "$dir" && node --test web/tests/connected/runtime-guard.test.mjs) | tee "$RUNNER_TEMP/astra012-historical.log"
+          grep -Fx '# tests 39' "$RUNNER_TEMP/astra012-historical.log"
+          grep -Fx '# pass 39' "$RUNNER_TEMP/astra012-historical.log"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/astra012-historical.log"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/astra012-historical.log"
+      - name: Current 28-scenario diagnostic tests (runner read as text only)
+        run: |
+          set -euo pipefail
+          node --test web/tests/connected/runtime-guard-current-diagnostic.test.mjs | tee "$RUNNER_TEMP/astra012-current.log"
+          grep -Fx '# tests 28' "$RUNNER_TEMP/astra012-current.log"
+          grep -Fx '# pass 28' "$RUNNER_TEMP/astra012-current.log"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/astra012-current.log"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/astra012-current.log"
+      - name: Record unchanged original test on current source — expected real failure, not PASS
+        run: |
+          set -euo pipefail
+          set +e
+          node --test web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/astra012-mixed.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/astra012-mixed.log"
+          test "$rc" -ne 0
+          grep -Fx '# tests 39' "$RUNNER_TEMP/astra012-mixed.log"
+          grep -Fx '# pass 38' "$RUNNER_TEMP/astra012-mixed.log"
+          grep -Fx '# fail 1' "$RUNNER_TEMP/astra012-mixed.log"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/astra012-mixed.log"
+          grep -E '^not ok [0-9]+ - all callable scenarios have closed diagnostic stages and reject foreign stages$' "$RUNNER_TEMP/astra012-mixed.log"
+          grep -F '28 !== 26' "$RUNNER_TEMP/astra012-mixed.log"
+          echo 'MIXED CONTEXT: 38 PASS / 1 FAIL; historical assertion not changed or waived.'
+          echo 'CONNECTED CASES NOT RUN. FULL QUALIFICATION NOT CLAIMED.'
