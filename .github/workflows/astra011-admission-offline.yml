@@ -56,25 +56,13 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          node --test --test-name-pattern='^all callable scenarios have closed diagnostic stages and reject foreign stages
-      - name: Preserve ASTRA-010 signed source qualification negative tests
-        run: node --test scripts/ci/candidate_qualification.test.mjs
-      - name: Native approved controller and focused browser contract tests, no connected run
-        run: |
-          node --test scripts/ci/connected_fault/node_controller.test.mjs
-          node --test web/tests/connected/fault-acceptance.test.mjs web/tests/connected/fault-controller.test.mjs web/tests/connected/receipt-id.test.mjs
-      - name: Explicit no admission claim
-        run: |
-          echo 'SIGNED ADMISSION PACKETS: NOT PROVIDED.'
-          echo 'ACTUAL ISOLATED FULL STACK: NOT AVAILABLE HERE; NOT EXECUTED.'
-          echo 'CONNECTED CASES: NOT RUN; clinical NO-GO.'
- web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/historical-diagnostic.log" 2>&1
+          node --test --test-name-pattern='^all callable scenarios have closed diagnostic stages and reject foreign stages$' web/tests/connected/runtime-guard.test.mjs > "$RUNNER_TEMP/historical-diagnostic.log" 2>&1
           rc=$?
           set -e
           test "$rc" -ne 0
           grep -F '28 !== 26' "$RUNNER_TEMP/historical-diagnostic.log"
           grep -F 'not ok' "$RUNNER_TEMP/historical-diagnostic.log"
-          echo 'HISTORICAL_DIAGNOSTIC_FAILED: expected 26; accepted unified runner has 28. This is NOT PASS, not waived, and needs CLOUD-owned review.'
+          echo 'HISTORICAL_DIAGNOSTIC_FAILED: 28 !== 26, not a PASS.'
       - name: Preserve ASTRA-010 signed source qualification negative tests
         run: node --test scripts/ci/candidate_qualification.test.mjs
       - name: Native approved controller and focused browser contract tests, no connected run
