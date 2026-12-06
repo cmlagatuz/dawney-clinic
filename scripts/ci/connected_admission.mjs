@@ -117,8 +117,24 @@ export function validateIndependentObservations(o,expected,now=Date.now()){
  return {independentMeasurementsStructured:true,liveMeasurementsVerifiedHere:false}
 }
 
+export function validateIndependentNetworkEvidence(n,expected,now=Date.now()){
+ exact(n,['kind','sha','tree','runId','environmentId','observedAt','dnsAlias',
+  'ipv4Denied','ipv6Denied','dnsDenied','proxyDenied','metadataDenied',
+  'firewallRulesSha256','isolatedNamespaceId'])
+ need(n.kind==='ASTRA011-NETWORK-EGRESS-v1'&&n.sha===expected.sha&&
+  n.tree===expected.tree&&n.runId===expected.runId&&
+  n.environmentId===expected.environmentId,'NETWORK_SCOPE_MISMATCH')
+ need(Number.isSafeInteger(n.observedAt)&&n.observedAt<=now&&now-n.observedAt<300000,
+  'STALE_NETWORK_OBSERVATION')
+ need(n.dnsAlias==='dawney-rc2-synthetic.supabase.co'&&
+  [n.ipv4Denied,n.ipv6Denied,n.dnsDenied,n.proxyDenied,n.metadataDenied].every(v=>v===true)&&
+  FP.test(n.firewallRulesSha256)&&/^[a-z0-9-]{8,64}$/.test(n.isolatedNamespaceId),
+  'NETWORK_ISOLATION_EVIDENCE_MISSING')
+ return {independentNetworkEvidenceStructured:true,liveNetworkVerifiedHere:false}
+}
+
 export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,approvedEnvironmentId){
- exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey','observations'])
+ exact(paths,['review','reviewKey','runtime','runtimeKey','operator','operatorKey','observations','network'])
  exact(fingerprints,['review','runtime','operator'])
  need(new Set(Object.values(fingerprints)).size===3,'INDEPENDENT_SIGNERS_REQUIRED')
  const evidence={}
@@ -133,6 +149,9 @@ export function verifyAdmissionFromPrivateFiles(root,packet,paths,fingerprints,a
  const rawObservations=privateRead(root,paths.observations)
  need(createHash('sha256').update(rawObservations).digest('hex')===evidence.runtime.observationDigest,'RUNTIME_OBSERVATION_DIGEST_MISMATCH')
  validateIndependentObservations(parseCanonical(rawObservations),{...expected,environmentId:evidence.runtime.environmentId})
+ const rawNetwork=privateRead(root,paths.network)
+ need(createHash('sha256').update(rawNetwork).digest('hex')===evidence.runtime.networkEvidenceDigest,'NETWORK_EVIDENCE_DIGEST_MISMATCH')
+ validateIndependentNetworkEvidence(parseCanonical(rawNetwork),{...expected,environmentId:evidence.runtime.environmentId})
  return {...proof,...source,admissionBinding:'signed-scope-only',physicalRuntimeVerified:false}
 }
 export function validateExternalTrustRoot(trust,expected,now=Date.now()){
@@ -171,7 +190,8 @@ export function requireConnectedAdmission(root,packet){
   runtimeKey:process.env.DAWNEY_ADMISSION_RUNTIME_KEY,
   operator:process.env.DAWNEY_ADMISSION_OPERATOR_PACKET,
   operatorKey:process.env.DAWNEY_ADMISSION_OPERATOR_KEY,
-  observations:process.env.DAWNEY_ADMISSION_OBSERVATIONS
+  observations:process.env.DAWNEY_ADMISSION_OBSERVATIONS,
+  network:process.env.DAWNEY_ADMISSION_NETWORK_EVIDENCE
  }
  const expected={sha:packet.combinedSha,tree:git(root,'rev-parse','HEAD^{tree}'),
   runId:packet.runId}
