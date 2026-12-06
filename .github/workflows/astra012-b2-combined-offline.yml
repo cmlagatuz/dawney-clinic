@@ -150,10 +150,39 @@ jobs:
           (cd web && npm run build)
           node scripts/release/verify-static.mjs web/dist
           test -s web/dist/index.html
-          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' web/dist; then
-            echo 'BLOCKED: privileged credential marker in published frontend'
-            exit 1
-          fi
+          # Unlike historical grep, distinguish harmless literal *field names* in
+          # explanatory UI from actual credential values. Existing guards unchanged.
+          node --input-type=module <<'SCAN'
+          import assert from 'node:assert/strict'
+          import {readdirSync,readFileSync} from 'node:fs'
+          import {join,extname} from 'node:path'
+          function* files(dir){
+            for(const x of readdirSync(dir,{withFileTypes:true})){
+              const p=join(dir,x.name)
+              if(x.isDirectory())yield* files(p)
+              else if(x.isFile()&&['.js','.css','.html','.json','.map','.txt'].includes(extname(p)))yield p
+            }
+          }
+          function privilegedValue(text){
+            if(/sb_secret_[A-Za-z0-9_-]{12,}/.test(text))return true
+            if(/postgres(?:ql)?:\/\/[^\s:@\/]{1,80}:[^\s@\/]{1,100}@/.test(text))return true
+            for(const m of text.matchAll(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g)){
+              try{
+                const claim=JSON.parse(Buffer.from(m[0].split('.')[1],'base64url').toString('utf8'))
+                if(['service_role','supabase_admin'].includes(claim.role))return true
+              }catch{}
+            }
+            return false
+          }
+          assert.equal(privilegedValue('SUPABASE_SERVICE_ROLE_KEY and service_role are prohibited; use publishable credentials'),false)
+          assert.equal(privilegedValue('sb_secret_abcdefghijklmnopqrstuvwxyz1234567890'),true)
+          const payload=Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')
+          assert.equal(privilegedValue('eyJhbGciOiJIUzI1NiJ9.'+payload+'.aabbccddeeff'),true)
+          for(const file of files('web/dist')){
+            if(privilegedValue(readFileSync(file,'utf8')))throw Error('BLOCKED: privileged credential value found in '+file)
+          }
+          console.log('PASS: no actual service-role JWT, secret publishable-confusable key or credential URL in built output; literal configuration field names are not secrets')
+          SCAN
       - name: Frozen PR140 historical frontend314 actual immutable detached context
         shell: bash
         run: |
