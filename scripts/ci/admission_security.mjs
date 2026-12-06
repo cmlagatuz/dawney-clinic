@@ -92,7 +92,7 @@ const contexts=Object.freeze([
  ['current342',342,342,0,'candidate'],['release9',9,9,0,'candidate'],
  ['frozen314',314,314,0,'rc2'],['admission40',40,40,0,'candidate'],
  ['qualification31',31,31,0,'candidate'],['controller14',14,14,0,'candidate'],
- ['cloud29',29,29,0,'candidate'],['gate13',13,13,0,'candidate'],
+ ['python62',62,62,0,'candidate'],['cloud37',37,37,0,'candidate'],['gate13',13,13,0,'candidate'],
  ['historical39',39,39,0,'diagnostic26'],
  ['current28',28,28,0,'candidate'],
  ['mixed39',39,38,1,'candidate'],['pg17recovery8',8,8,0,'candidate'],
@@ -134,7 +134,7 @@ export function validateQualificationPolicy(policy,expected){
 function tapSummary(log,expected){
  must(typeof log==='string'&&log.length>0&&Buffer.byteLength(log)<=8*1024*1024,'QUALIFICATION_LOG_MISSING')
  const line=log.split('\n').map(x=>x.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z\s+/,'').replace(/\x1b\[[0-9;]*m/g,''))
- if(['b1-reservation10','b1-collector6'].includes(expected.context)){
+ if(['python62','b1-reservation10','b1-collector6'].includes(expected.context)){
   const count=expected.tests
   must(line.some(x=>new RegExp('^Ran '+count+' tests in [0-9.]+s$').test(x))&&line.some(x=>x==='OK'),
     'QUALIFICATION_PYTHON_UNITTEST_UNCORROBORATED')
@@ -171,16 +171,22 @@ export function validateAuthenticatedQualification(snapshot,policy,expected,now=
   keys(job,['id','run_id','head_sha','workflow_name','name','status','conclusion','steps'])
   must(run.id===p.runId&&run.workflow_id===p.workflowId&&run.name===p.workflowName&&
    typeof run.path==='string'&&run.path.includes('/'+p.workflowPath+'@')&&
-   run.head_sha===p.sourceSha&&run.run_attempt===p.runAttempt&&
+   run.head_sha===expected.sha&&run.run_attempt===p.runAttempt&&
    ['pull_request','push','workflow_dispatch'].includes(run.event)&&
    run.status==='completed'&&run.conclusion==='success'&&
    after(run.created_at,now)&&after(run.updated_at,now)&&
-   job.id===p.jobId&&job.run_id===p.runId&&job.head_sha===p.sourceSha&&
+   job.id===p.jobId&&job.run_id===p.runId&&job.head_sha===expected.sha&&
    job.workflow_name===p.workflowName&&job.name===p.jobName&&
    job.status==='completed'&&job.conclusion==='success'&&
    Array.isArray(job.steps)&&job.steps.some(s=>s.name===p.stepName&&s.status==='completed'&&s.conclusion==='success'),
    'QUALIFICATION_GITHUB_RUN_JOB_MISMATCH')
   if(p.sourceSha===expected.sha)must(now-Date.parse(run.updated_at)<86400000,'QUALIFICATION_CURRENT_RUN_STALE')
+  // GitHub runs the historical frozen source from a detached worktree on the
+  // current candidate workflow HEAD. Bind BOTH GitHub execution SHA and exact
+  // historical source SHA/tree; they must never be conflated.
+  if(p.sourceSha!==expected.sha)must(j.log.includes(
+   'ASTRA012_IMMUTABLE_WORKTREE '+p.context+' '+p.sourceSha+' '+p.sourceTree),
+   'QUALIFICATION_HISTORICAL_WORKTREE_UNBOUND')
   tapSummary(j.log,p)
  }
  return {independentlySignedGitHubEvidenceValidated:true,offline:true,connectedExecuted:false}

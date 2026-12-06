@@ -71,7 +71,7 @@ def collect(policy, token="", transport=None, now_ms=None):
     require(type(policy) is dict and policy.get("kind") ==
             "ASTRA012-EXTERNAL-QUALIFICATION-POLICY-v1" and
             policy.get("repository") == REPO and
-            type(policy.get("jobs")) is list and len(policy["jobs"]) == 16,
+            type(policy.get("jobs")) is list and len(policy["jobs"]) == 17,
             "UNAPPROVED_JOB_POLICY")
     jobs = []
     for p in policy["jobs"]:
@@ -86,13 +86,13 @@ def collect(policy, token="", transport=None, now_ms=None):
                      token, binary=True, transport=transport)
         require(commit.get("sha") == sha and commit.get("tree", {}).get("sha") == p["sourceTree"],
                 "COMMIT_TREE_MISMATCH")
-        require(run.get("id") == run_id and run.get("head_sha") == sha and
+        require(run.get("id") == run_id and run.get("head_sha") == policy["sha"] and
                 run.get("workflow_id") == p["workflowId"] and
                 run.get("run_attempt") == p["runAttempt"] and
                 run.get("status") == "completed" and run.get("conclusion") == "success",
                 "RUN_NOT_VERIFIED")
         require(job.get("id") == job_id and job.get("run_id") == run_id and
-                job.get("head_sha") == sha and job.get("status") == "completed" and
+                job.get("head_sha") == policy["sha"] and job.get("status") == "completed" and
                 job.get("conclusion") == "success", "JOB_NOT_VERIFIED")
         require(any(s.get("name") == p["stepName"] and s.get("status") == "completed" and
                     s.get("conclusion") == "success" for s in job.get("steps") or []),

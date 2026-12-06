@@ -24,7 +24,7 @@ test('three scoped independently signed claim types are required and never imply
  const r=validateAdmission(complete(),expected,now)
  assert.equal(r.connectedExecuted,false)
  assert.equal(r.physicalRuntimeVerified,false)
- assert.equal(ADMISSION_FILES.length,16)
+ assert.equal(ADMISSION_FILES.length,26)
 })
 reject('source SHA substitution',p=>p.review.sha=H('f'),'SCOPE_MISMATCH')
 reject('candidate tree substitution',p=>p.operator.tree=H('f'),'SCOPE_MISMATCH')

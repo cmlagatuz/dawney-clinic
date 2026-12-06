@@ -34,21 +34,23 @@ const report=(p=policy())=>({
  kind:'ASTRA012-GITHUB-API-EVIDENCE-v1',repository:p.repository,sha:p.sha,tree:p.tree,runId:p.runId,
  collectedAt:now-1000,jobs:p.jobs.map(j=>{
  const stamp=new Date(now-3000).toISOString()
- const log=(['b1-reservation10','b1-collector6'].includes(j.context)?`Ran ${j.tests} tests in 0.001s\nOK\n`:`# tests ${j.tests}\n# pass ${j.pass}\n# fail ${j.fail}\n# skipped 0\n`)+
-  (j.context==='mixed39'?'not ok 33 - all callable scenarios have closed diagnostic stages and reject foreign stages\n    28 !== 26\n':'')
+ const log=(['python62','b1-reservation10','b1-collector6'].includes(j.context)?`Ran ${j.tests} tests in 0.001s\nOK\n`:`# tests ${j.tests}\n# pass ${j.pass}\n# fail ${j.fail}\n# skipped 0\n`)+
+  (j.context==='mixed39'?'not ok 33 - all callable scenarios have closed diagnostic stages and reject foreign stages\n    28 !== 26\n':'')+
+  (['frozen314','historical39'].includes(j.context)?
+   'ASTRA012_IMMUTABLE_WORKTREE '+j.context+' '+j.sourceSha+' '+j.sourceTree+'\n':'')
  return {context:j.context,commit:{sha:j.sourceSha,tree:j.sourceTree},
    log,logSha256:digest(log),
    run:{id:j.runId,workflow_id:j.workflowId,path:'cmlagatuz/dawney-clinic/'+j.workflowPath+'@refs/pull/999/head',
-    name:j.workflowName,head_sha:j.sourceSha,run_attempt:j.runAttempt,event:'pull_request',
+    name:j.workflowName,head_sha:expected.sha,run_attempt:j.runAttempt,event:'pull_request',
     status:'completed',conclusion:'success',created_at:stamp,updated_at:stamp},
-   job:{id:j.jobId,run_id:j.runId,head_sha:j.sourceSha,
+   job:{id:j.jobId,run_id:j.runId,head_sha:expected.sha,
     workflow_name:j.workflowName,name:j.jobName,status:'completed',conclusion:'success',
     steps:[{name:j.stepName,status:'completed',conclusion:'success'}]}}
  })})
 const validate=(p=policy(),e=report(p))=>validateAuthenticatedQualification(e,p,expected,now)
-test('offline synthetic 16 exact qualification contexts including historical, current, mixed and PG17 are accepted structurally',()=>{
+test('offline synthetic 17 exact qualification contexts including historical, current, mixed and PG17 are accepted structurally',()=>{
  const p=policy(),e=report(p)
- assert.equal(REQUIRED_QUALIFICATION_CONTEXTS.length,16)
+ assert.equal(REQUIRED_QUALIFICATION_CONTEXTS.length,17)
  assert.equal(validate(p,e).connectedExecuted,false)
 })
 test('wrong candidate SHA, tree and unrelated job always BLOCK',()=>{
@@ -84,6 +86,19 @@ test('stale evidence, duplicate job or missing historical context BLOCK',()=>{
  assert.throws(()=>validate(p,e),/QUALIFICATION_GITHUB_RUN_JOB_MISMATCH/)
  p.jobs.splice(2,1)
  assert.throws(()=>validate(p,e),/QUALIFICATION_POLICY_INCOMPLETE/)
+ // Same native negative suite: distinguish the GitHub execution SHA from
+ // the immutable detached historical source SHA/tree without hiding either.
+ const p2=policy(),e2=report(p2)
+ const frozen=e2.jobs.find(x=>x.context==='frozen314')
+ assert.equal(frozen.run.head_sha,expected.sha)
+ assert.notEqual(frozen.commit.sha,expected.sha)
+ assert.equal(validate(p2,e2).offline,true)
+ frozen.run.head_sha=frozen.commit.sha
+ assert.throws(()=>validate(p2,e2),/QUALIFICATION_GITHUB_RUN_JOB_MISMATCH/)
+ frozen.run.head_sha=expected.sha
+ frozen.log=frozen.log.replace('ASTRA012_IMMUTABLE_WORKTREE','MISSING_WORKTREE')
+ frozen.logSha256=digest(frozen.log)
+ assert.throws(()=>validate(p2,e2),/QUALIFICATION_HISTORICAL_WORKTREE_UNBOUND/)
 })
 test('role-enrolled collector key cannot be source reviewer runtime attestor or owner key',()=>{
  const trust={kind:'ASTRA012-EXTERNAL-GITHUB-COLLECTOR-TRUST-v1',
