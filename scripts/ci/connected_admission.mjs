@@ -118,11 +118,11 @@ export function validateIndependentObservations(o,expected,now=Date.now()){
 }
 
 export function validateIndependentNetworkEvidence(n,expected,now=Date.now()){
- exact(n,['kind','sha','tree','runId','environmentId','observedAt','dnsAlias',
+ exact(n,['kind','sha','tree','webTree','runId','environmentId','observedAt','dnsAlias',
   'ipv4Denied','ipv6Denied','dnsDenied','proxyDenied','metadataDenied',
   'firewallRulesSha256','isolatedNamespaceId'])
  need(n.kind==='ASTRA011-NETWORK-EGRESS-v1'&&n.sha===expected.sha&&
-  n.tree===expected.tree&&n.runId===expected.runId&&
+  n.tree===expected.tree&&n.webTree===expected.webTree&&n.runId===expected.runId&&
   n.environmentId===expected.environmentId,'NETWORK_SCOPE_MISMATCH')
  need(Number.isSafeInteger(n.observedAt)&&n.observedAt<=now&&now-n.observedAt<300000,
   'STALE_NETWORK_OBSERVATION')
