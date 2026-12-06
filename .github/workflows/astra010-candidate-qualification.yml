@@ -1,0 +1,108 @@
+name: ASTRA-010 candidate-specific offline release qualification
+on:
+  pull_request:
+    paths:
+      - 'scripts/ci/candidate_qualification*'
+      - '.github/workflows/astra010-candidate-qualification.yml'
+      - 'docs/ASTRA010_CANDIDATE_QUALIFICATION.md'
+permissions:
+  contents: read
+jobs:
+  exact-source-and-native-qualification:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/010-independent-release-qualification-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Immutable candidate tree and approved 20-blob source verification
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          HEAD_TREE="$(git rev-parse 'HEAD^{tree}')"
+          node scripts/ci/candidate_qualification.mjs source "$HEAD_SHA" "$HEAD_TREE"
+      - name: Candidate security negative cases and independent review signature checks
+        run: node --test scripts/ci/candidate_qualification.test.mjs
+      - name: Historical mandatory gate 13 regression
+        run: node scripts/release/mandatory-test-gate.mjs regression 13
+      - name: Native Python adapter 62
+        run: python3 -B -m unittest discover -s scripts/ci/connected_fault -p 'test_*.py' -v
+      - name: Native ASTRA Node controller 14
+        run: node --test scripts/ci/connected_fault/node_controller.test.mjs
+      - name: Native CLOUD focused 29 (not V8 shim)
+        run: node --test web/tests/connected/fault-acceptance.test.mjs web/tests/connected/fault-controller.test.mjs web/tests/connected/receipt-id.test.mjs
+      - name: Current 342 plus release 9, build and output security
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd ..
+          node scripts/release/mandatory-test-gate.mjs all 342 9
+          node --check web/tests/connected/run.mjs
+          node --check scripts/ci/candidate_qualification.mjs
+          (cd web && npm run build)
+          node scripts/release/verify-static.mjs web/dist
+          if grep -RE '(service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY)' web/dist; then exit 1; fi
+      - name: Frozen PR140 314 tests in a separate immutable context
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen="$RUNNER_TEMP/astra010-historical-314"
+          git worktree add --detach "$frozen" 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
+          trap 'git worktree remove --force "$frozen"' EXIT
+          cd "$frozen/web"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node ../scripts/release/mandatory-test-gate.mjs frontend 314
+      - name: State admission explicitly NOT VERIFIED
+        run: |
+          echo 'Source and offline suites only, independent signed approval is NOT PROVIDED.'
+          echo 'Original historical static 314-on-current-342 failure is NOT REPINNED.'
+          echo 'NO connected tests or provider access.'
+  disposable-pg17-recovery:
+    if: github.event.pull_request.draft == true && github.head_ref == 'ai/astra/010-independent-release-qualification-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dawney-ci-only
+          POSTGRES_DB: clinic_source
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d clinic_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Frozen PR185 app identity and 23 unchanged migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 6a31457853d5c15db87e7af8d6a598d6de67b8cc HEAD -- supabase/migrations web/src web/index.html
+          test "$(git ls-tree -r HEAD supabase/migrations | wc -l)" -eq 23
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Eight offline recovery guard regressions
+        run: node --test scripts/recovery/tests/*.test.mjs
+      - name: Disposable PostgreSQL17 encrypted restore and tamper rejection
+        run: bash scripts/recovery/tests/isolated-restore.sh
