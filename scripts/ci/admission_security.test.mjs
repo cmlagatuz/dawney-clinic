@@ -13,6 +13,8 @@ import {verifyEnvelope,consumeOneShotOperatorLease} from './connected_admission.
 
 const now=Date.now()
 const expected={sha:'a'.repeat(40),tree:'b'.repeat(40),webTree:'c'.repeat(40),runId:'synthetic-b1-test'}
+const {sha,tree,runId}=expected
+const narrow={sha,tree,runId}
 const sourceTrust={review:'d'.repeat(64),runtime:'e'.repeat(64),operator:'f'.repeat(64)}
 const historical={
  rc2:['8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b','672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7'],
@@ -85,7 +87,7 @@ test('stale evidence, duplicate job or missing historical context BLOCK',()=>{
 })
 test('role-enrolled collector key cannot be source reviewer runtime attestor or owner key',()=>{
  const trust={kind:'ASTRA012-EXTERNAL-GITHUB-COLLECTOR-TRUST-v1',
-  ...expected,collectorKeyFp:'1'.repeat(64),collectorId:'collector-b1',
+  ...narrow,collectorKeyFp:'1'.repeat(64),collectorId:'collector-b1',
   policySha256:'2'.repeat(64),snapshotSha256:'3'.repeat(64),expiresAt:now+600000}
  assert.equal(validateQualificationTrust(trust,expected,sourceTrust,now).collectorId,'collector-b1')
  for(const role of ['review','runtime','operator']){
@@ -98,9 +100,9 @@ test('offline pinned Ed25519 collector signature binds hashes and exact source, 
  const fp=digest(publicKey.export({type:'spki',format:'der'}))
  const p=policy(),e=report(p)
  const trust={kind:'ASTRA012-EXTERNAL-GITHUB-COLLECTOR-TRUST-v1',
-  ...expected,collectorKeyFp:fp,collectorId:'collector-b1',
+  ...narrow,collectorKeyFp:fp,collectorId:'collector-b1',
   policySha256:digest(JSON.stringify(p)),snapshotSha256:digest(JSON.stringify(e)),expiresAt:now+600000}
- const att={kind:'ASTRA012-GITHUB-COLLECTOR-ATTESTATION-v1',...expected,
+ const att={kind:'ASTRA012-GITHUB-COLLECTOR-ATTESTATION-v1',...narrow,
   collectorId:'collector-b1',policySha256:trust.policySha256,snapshotSha256:trust.snapshotSha256,
   issuedAt:now-2000,expiresAt:now+600000}
  const key=publicKey.export({type:'spki',format:'pem'})
