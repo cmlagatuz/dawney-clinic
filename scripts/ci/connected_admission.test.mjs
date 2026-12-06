@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,sign,createHash} from 'node:crypto'
-import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission} from './connected_admission.mjs'
+import {validateAdmission,validateIndependentObservations,verifyEnvelope,parseCanonical,ADMISSION_FILES,verifySourceForAdmission,validateExternalTrustRoot,loadExternallyInstalledTrust} from './connected_admission.mjs'
 import {verifySource} from '../../web/tests/connected/runtime-guard.mjs'
 import {execFileSync} from 'node:child_process'
 import {dirname,resolve} from 'node:path'
@@ -83,4 +83,29 @@ test('actual clean candidate Git checkout passes only candidate-specific SHA/tre
  }finally{
   if(originalSource!==undefined)process.env.DAWNEY_ADMISSION_SOURCE_PACKET=originalSource
  }
+})
+
+const trust=()=>({kind:'ASTRA011-EXTERNAL-TRUST-v1',candidateSha:sha,candidateTree:tree,runId,
+ environmentId,sourceKeyFp:D('a'),runtimeKeyFp:D('b'),operatorKeyFp:D('c'),expiresAt:now+600000})
+test('independently installed root trust exact candidate and three nonmatching signer fingerprints qualify structure only',()=>{
+ assert.equal(validateExternalTrustRoot(trust(),expected,now).environmentId,environmentId)
+})
+test('attacker-selected replacement public-key fingerprint is rejected if duplicated',()=>{
+ const x=trust();x.operatorKeyFp=x.sourceKeyFp
+ assert.throws(()=>validateExternalTrustRoot(x,expected,now),/EXTERNAL_TRUST_SIGNERS_INVALID/)
+})
+test('root trust cannot authorize another reviewed Git tree',()=>{
+ const x=trust();x.candidateTree=H('f')
+ assert.throws(()=>validateExternalTrustRoot(x,expected,now),/EXTERNAL_TRUST_SCOPE_MISMATCH/)
+})
+test('root trust cannot authorize another run ID or runtime environment',()=>{
+ const x=trust();x.runId='other-run-011'
+ assert.throws(()=>validateExternalTrustRoot(x,expected,now),/EXTERNAL_TRUST_SCOPE_MISMATCH/)
+})
+test('expired root trust is refused',()=>{
+ const x=trust();x.expiresAt=now-1
+ assert.throws(()=>validateExternalTrustRoot(x,expected,now),/EXTERNAL_TRUST_EXPIRED/)
+})
+test('trust-root location absent is a STOP, not self-approval from environment',()=>{
+ assert.throws(()=>loadExternallyInstalledTrust(process.cwd(),undefined,expected),/RUNNER_MUST_BE_NONROOT|EXTERNAL_TRUST_ROOT_REQUIRED/)
 })
