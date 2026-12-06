@@ -26,7 +26,7 @@ def adapter(url, binary):
     if binary:
         return b"# tests 1\n# pass 1\n# fail 0\n# skipped 0\n"
     if "/git/commits/" in url:
-        return {"sha": "a" * 40, "tree": {"sha": "b" * 40}}
+        return {"sha": url.rsplit("/", 1)[-1], "tree": {"sha": "b" * 40}}
     if "/actions/runs/" in url:
         i = int(url.rsplit("/", 1)[-1]) - 2000
         return {"id": i + 2000, "head_sha": "a" * 40, "workflow_id": 4000 + i,
@@ -43,10 +43,14 @@ def adapter(url, binary):
 
 
 class CollectorTests(unittest.TestCase):
-    def test_full_offline_api_capture_14_jobs_no_external_requests(self):
-        result = c.collect(policy(), transport=adapter)
+    def test_full_offline_api_capture_17_jobs_no_external_requests(self):
+        p = policy()
+        p["jobs"][2]["sourceSha"] = "f" * 40  # frozen worktree, current execution HEAD
+        result = c.collect(p, transport=adapter)
         self.assertEqual(len(result["jobs"]), 17)
         self.assertEqual(result["jobs"][0]["commit"]["tree"], "b" * 40)
+        self.assertEqual(result["jobs"][2]["commit"]["sha"], "f" * 40)
+        self.assertEqual(result["jobs"][2]["run"]["head_sha"], "a" * 40)
         self.assertEqual(result["jobs"][-1]["job"]["conclusion"], "success")
 
     def test_unrelated_commit_rejected(self):

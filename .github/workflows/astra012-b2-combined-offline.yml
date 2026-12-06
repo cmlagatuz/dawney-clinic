@@ -163,6 +163,7 @@ jobs:
           trap 'git worktree remove --force "$frozen"' EXIT
           test "$(git -C "$frozen" rev-parse HEAD)" = 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b
           test "$(git -C "$frozen" rev-parse 'HEAD^{tree}')" = 672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7
+          echo 'ASTRA012_IMMUTABLE_WORKTREE frozen314 8bb23dd31a516c16bc3e6544a25ef0cf9bb7403b 672bd8dbb97bf92c6c4b74c41dbeba3bcb541fa7'
           (cd "$frozen/web" && npm ci --ignore-scripts --no-audit --no-fund)
           (cd "$frozen" && node scripts/release/mandatory-test-gate.mjs frontend 314) | tee "$RUNNER_TEMP/frozen314.tap"
           grep -F 'PASS: frontend exact 314/314' "$RUNNER_TEMP/frozen314.tap"
@@ -174,6 +175,7 @@ jobs:
           git worktree add --detach "$frozen" b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7
           trap 'git worktree remove --force "$frozen"' EXIT
           test "$(git -C "$frozen" rev-parse 'HEAD^{tree}')" = d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f
+          echo 'ASTRA012_IMMUTABLE_WORKTREE historical39 b0b3c8a974694d7ca851fb5a71cfc6cc296f4df7 d47d26ed4fe9d0c6f1ada30c6e53df7e9cbd095f'
           (cd "$frozen" && node --test web/tests/connected/runtime-guard.test.mjs) | tee "$RUNNER_TEMP/frozen39.tap"
           grep -Fx '# tests 39' "$RUNNER_TEMP/frozen39.tap"
           grep -Fx '# pass 39' "$RUNNER_TEMP/frozen39.tap"

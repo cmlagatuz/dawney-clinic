@@ -171,16 +171,22 @@ export function validateAuthenticatedQualification(snapshot,policy,expected,now=
   keys(job,['id','run_id','head_sha','workflow_name','name','status','conclusion','steps'])
   must(run.id===p.runId&&run.workflow_id===p.workflowId&&run.name===p.workflowName&&
    typeof run.path==='string'&&run.path.includes('/'+p.workflowPath+'@')&&
-   run.head_sha===p.sourceSha&&run.run_attempt===p.runAttempt&&
+   run.head_sha===expected.sha&&run.run_attempt===p.runAttempt&&
    ['pull_request','push','workflow_dispatch'].includes(run.event)&&
    run.status==='completed'&&run.conclusion==='success'&&
    after(run.created_at,now)&&after(run.updated_at,now)&&
-   job.id===p.jobId&&job.run_id===p.runId&&job.head_sha===p.sourceSha&&
+   job.id===p.jobId&&job.run_id===p.runId&&job.head_sha===expected.sha&&
    job.workflow_name===p.workflowName&&job.name===p.jobName&&
    job.status==='completed'&&job.conclusion==='success'&&
    Array.isArray(job.steps)&&job.steps.some(s=>s.name===p.stepName&&s.status==='completed'&&s.conclusion==='success'),
    'QUALIFICATION_GITHUB_RUN_JOB_MISMATCH')
   if(p.sourceSha===expected.sha)must(now-Date.parse(run.updated_at)<86400000,'QUALIFICATION_CURRENT_RUN_STALE')
+  // GitHub runs the historical frozen source from a detached worktree on the
+  // current candidate workflow HEAD. Bind BOTH GitHub execution SHA and exact
+  // historical source SHA/tree; they must never be conflated.
+  if(p.sourceSha!==expected.sha)must(j.log.includes(
+   'ASTRA012_IMMUTABLE_WORKTREE '+p.context+' '+p.sourceSha+' '+p.sourceTree),
+   'QUALIFICATION_HISTORICAL_WORKTREE_UNBOUND')
   tapSummary(j.log,p)
  }
  return {independentlySignedGitHubEvidenceValidated:true,offline:true,connectedExecuted:false}
