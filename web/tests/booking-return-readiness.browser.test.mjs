@@ -223,16 +223,20 @@ test('CLOUD-011 Chromium negative: missing original intent cannot qualify as res
    await browser.send('Input.insertText',{text:'fixture-only-password'})
    await browser.value('document.querySelector("form button[type=submit],form button").click();true')
    await browser.until('location.pathname==="/book"',9000)
-   await browser.until(patientStep,9000)
+   await browser.until('!!document.querySelector("form.book-form")',9000)
+   // Losing the service also removes step 3 from this form: the exact patient
+   // readiness predicate MUST NOT be treated as successful restoration.
+   await assert.rejects(browser.until(patientStep,1000),
+    /Expected browser UI state was not reached/)
    const after=await browser.value(bookingSelection)
    const persisted=await readBookingIntent(browser)
    assert.throws(()=>verifyBookingContinuity(expected,after,persisted),
-    'an authenticated patient step alone cannot pass with a lost intent')
+    'the restored booking must fail without original intent')
    assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1)
    assert.equal(await browser.value('window.__cloudIntegrated.directWrites.length'),0)
    assert.equal(await browser.value('window.__cloudIntegrated.unexpected.length'),0)
    console.log('CLOUD-011 synthetic lost-intent negative '+JSON.stringify({
-    patientStepObserved:true,intentRestored:false,authSubmits:1,writes:0
+    patientStepObserved:false,intentRestored:false,authSubmits:1,writes:0
    }))
   })
  }finally{
