@@ -1,0 +1,119 @@
+name: ASTRA-013 PR192 genuine Chromium booking-return diagnostic (offline only)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra013-pr192-booking-return-diagnostic.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  cloud010-booking-return-genuine-chromium:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/013-pr192-genuine-chromium-ci-20261207' &&
+      github.base_ref == 'ai/cloud/010-booking-return-readiness-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR child head without write credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify source provenance and no mutations to CLOUD diagnostic
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          WORKFLOW_PATH: .github/workflows/astra013-pr192-booking-return-diagnostic.yml
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = c4862e8b88fec883bd8e1b928b801d0dd4d87ece
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = c4862e8b88fec883bd8e1b928b801d0dd4d87ece
+          test "$(git rev-parse HEAD^^)" = ca249492ddbf934fb8625ff64c84023828a3465b
+          test "$(git rev-parse 'HEAD^^{tree}')" = 9d6fc70191943d8633dbacad34d4d449cf7c6e75
+          test "$(git diff --name-only HEAD^ HEAD)" = "$WORKFLOW_PATH"
+          test "$(git ls-tree HEAD -- "$WORKFLOW_PATH" | awk '{print $1}')" = 100644
+          diagnostic=web/tests/booking-return-readiness.browser.test.mjs
+          test "$(git rev-parse "HEAD:$diagnostic")" = 5fcc88c6a46635cc2ba2df0678385917dafdcad5
+          test "$(git ls-tree HEAD -- "$diagnostic" | awk '{print $1}')" = 100644
+          test "$(git ls-tree HEAD -- "$diagnostic")" = "$(git ls-tree HEAD^ -- "$diagnostic")"
+          test "$(git ls-tree -r HEAD supabase/migrations)" = "$(git ls-tree -r HEAD^ supabase/migrations)"
+          test "$(git ls-tree -r HEAD web/src)" = "$(git ls-tree -r HEAD^ web/src)"
+          test "$(git ls-tree HEAD -- web/tests/release-clinic.browser.test.mjs)" = "$(git ls-tree HEAD^ -- web/tests/release-clinic.browser.test.mjs)"
+          echo "ASTRA013_SOURCE_HEAD=$EXPECTED_HEAD"
+          echo "ASTRA013_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+          echo "ASTRA013_WEB_TREE=$(git rev-parse 'HEAD:web')"
+          echo 'ASTRA013_DIAGNOSTIC_BLOB=5fcc88c6a46635cc2ba2df0678385917dafdcad5'
+          echo 'ASTRA013_PROVENANCE_PASS only new CI workflow; no change to diagnostic, application, migrations or historical guard'
+
+      - name: Install Node.js 22 and cache pinned npm lockfile
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify Node 22 and install exact locked web packages
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1); console.log('ASTRA013_NODE='+process.version)"
+          test -s package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ls --depth=0
+
+      - name: Check genuine executable Chromium and unchanged diagnostic syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {discoverChromium} from './scripts/browser/chromium-binary.mjs'
+          import {existsSync} from 'node:fs'
+          const paths=await discoverChromium()
+          if(!paths.length||!paths.every(existsSync))throw Error('STOP: missing genuine Chromium')
+          console.log('ASTRA013_CHROMIUM_EXECUTABLE='+paths[0])
+          NODE
+          node --check web/tests/booking-return-readiness.browser.test.mjs
+
+      - name: Execute exact CLOUD-010 genuine Chromium two positive sign-ins and guest negative
+        id: diagnostic
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ASTRA013_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB"
+          # This unchanged test launches local Vite and Chromium temporary
+          # fresh profiles with intercepted synthetic Auth. No provider keys.
+          # Preserve real test failure through pipefail.
+          node --test tests/booking-return-readiness.browser.test.mjs | tee "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -F 'CLOUD-010 synthetic Chromium 1/2 ' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -F 'CLOUD-010 synthetic Chromium 2/2 ' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -F 'CLOUD-010 negative oracle ' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -Fx '# tests 2' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -Fx '# pass 2' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/astra013-diagnostic.tap"
+          echo 'ASTRA013_DIAGNOSTIC_PASS_ONLY: not historical 314/314 or current 342/342 PASS'
+
+      - name: Report sanitized diagnostic markers on failure or success
+        if: always()
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA013_EVIDENCE_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$EXACT_HEAD"
+          if test -f "$RUNNER_TEMP/astra013-diagnostic.tap"; then
+            grep -E 'CLOUD-010 synthetic Chromium [12]/2|CLOUD-010 negative oracle|^not ok |^# (tests|pass|fail|skipped|cancelled|todo) |^  (error:|location:|failureType:)' "$RUNNER_TEMP/astra013-diagnostic.tap" || true
+          else
+            echo 'ASTRA013_DIAGNOSTIC_NOT_RUN: failed prerequisite (source, npm or genuine Chromium)'
+          fi
+          echo 'Original frozen 313/314 FAIL and current 341/342 FAIL remain recorded; seventh HOLD / clinical NO-GO.'
