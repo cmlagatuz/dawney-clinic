@@ -14,6 +14,7 @@ const sample = `(()=>({
  pathname:location.pathname,
  form:!!document.querySelector("form.book-form"),
  patientStep:${patientStep},
+ guestStep:!![...document.querySelectorAll("form.book-form .book-step h2")].find(h=>h.textContent.includes("Sign in to send your request")),
  patientSelect:!!document.querySelector("form.book-form .patient-select select"),
  ownerChecking:!![...document.querySelectorAll("form.book-form [role=status]")].find(x=>x.textContent.includes("Checking your owner profile")),
  patientChecking:!![...document.querySelectorAll("form.book-form [role=status]")].find(x=>x.textContent.includes("Checking which patients")),
@@ -194,4 +195,49 @@ test('CLOUD-011 negative oracle: lost, altered, and incomplete booking intent fa
   {actual:original,stored:{...stored,resourceId:null}},
   {actual:original,stored:{...stored,startsAtUtc:'2026-11-20T13:00:00Z'}}
  ])assert.throws(()=>verifyBookingContinuity(original,bad.actual,bad.stored))
+})
+
+test('CLOUD-011 Chromium negative: missing original intent cannot qualify as restored booking', 
+ {timeout:60000},async()=>{
+ process.env.VITE_SUPABASE_URL='https://issue51-fixtures.supabase.co'
+ process.env.VITE_SUPABASE_PUBLISHABLE_KEY='sb_publishable_issue51_offline'
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),
+  server:{host:'127.0.0.1',port:0,strictPort:false}})
+ try{
+  await vite.listen()
+  const origin='http://127.0.0.1:'+vite.httpServer.address().port
+  await withChromium(async browser=>{
+   await openGuestBooking(browser,origin)
+   const pre=await browser.value(bookingSelection)
+   await browser.value('[...document.querySelectorAll("form.book-form button")].find(x=>x.textContent.includes("Sign in to continue")).click();true')
+   await browser.until('location.pathname==="/auth/signin"',9000)
+   const before=await readBookingIntent(browser)
+   const expected={...pre,resourceId:before?.resourceId}
+   verifyBookingContinuity(expected,pre,before)
+   // Simulate a genuinely LOST PII-free tab intent, not a successful restoration.
+   // Do not synthesize any appointment response or alter the application/fixture.
+   await browser.value('sessionStorage.removeItem("dawney.publicBookingIntent.v1");true')
+   await browser.value('document.querySelector("input[type=email]").focus();true')
+   await browser.send('Input.insertText',{text:'synthetic-release-owner@example.test'})
+   await browser.value('document.querySelector("input[type=password]").focus();true')
+   await browser.send('Input.insertText',{text:'fixture-only-password'})
+   await browser.value('document.querySelector("form button[type=submit],form button").click();true')
+   await browser.until('location.pathname==="/book"',9000)
+   await browser.until(patientStep,9000)
+   const after=await browser.value(bookingSelection)
+   const persisted=await readBookingIntent(browser)
+   assert.throws(()=>verifyBookingContinuity(expected,after,persisted),
+    'an authenticated patient step alone cannot pass with a lost intent')
+   assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1)
+   assert.equal(await browser.value('window.__cloudIntegrated.directWrites.length'),0)
+   assert.equal(await browser.value('window.__cloudIntegrated.unexpected.length'),0)
+   console.log('CLOUD-011 synthetic lost-intent negative '+JSON.stringify({
+    patientStepObserved:true,intentRestored:false,authSubmits:1,writes:0
+   }))
+  })
+ }finally{
+  await vite.close()
+  delete process.env.VITE_SUPABASE_URL
+  delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+ }
 })
