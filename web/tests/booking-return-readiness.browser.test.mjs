@@ -56,7 +56,7 @@ async function diagnosticFailure(browser,started,error){
  // selected values, tokens, credentials, identities, or full URLs.
  const safe={route:state.pathname==='/book'?'book':state.pathname==='/auth/signin'?'signin':'other',
   form:state.form===true,patientStep:state.patientStep===true,
-  guestStep:state.form===true&&state.patientStep!==true,
+  guestStep:state.guestStep===true,
   ownerChecking:state.ownerChecking===true,patientChecking:state.patientChecking===true,
   authSubmits:Number.isInteger(state.authSubmits)?state.authSubmits:null,
   eligibilityReads:Number.isInteger(state.eligibilityReads)?state.eligibilityReads:null,
@@ -108,11 +108,11 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      await browser.value('document.querySelector("input[type=password]").focus();true')
      await browser.send('Input.insertText',{text:'fixture-only-password'})
      await browser.value('document.querySelector("form button[type=submit],form button").click();true')
-     await browser.until('location.pathname==="/book"',9000)
-     assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
      const observationStart=await browser.value('performance.now()')
      let initial,ready,t0,t1
      try{
+      await browser.until('location.pathname==="/book"',9000)
+      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
       await browser.until('!!document.querySelector("form.book-form")',9000)
       initial=await browser.value(sample)
       t0=await browser.value('performance.now()')
