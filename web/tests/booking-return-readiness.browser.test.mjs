@@ -93,12 +93,12 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
     await withChromium(async browser=>{
      await openGuestBooking(browser,origin)
      assert.equal(await browser.value('('+patientStep+')'),false,'guest form does not imply authorized patient step')
+     const pre=await browser.value(bookingSelection)
      await browser.value('[...document.querySelectorAll("form.book-form button")].find(x=>x.textContent.includes("Sign in to continue")).click();true')
      await browser.until('location.pathname==="/auth/signin"',9000)
      assert.equal(await browser.value('new URLSearchParams(location.search).get("next")'),'/book')
      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,
       'PII-free auth return URL')
-     const pre=await browser.value(bookingSelection)
      const persistedBefore=await readBookingIntent(browser)
      const expected={...pre,resourceId:persistedBefore?.resourceId}
      verifyBookingContinuity(expected,pre,persistedBefore)
