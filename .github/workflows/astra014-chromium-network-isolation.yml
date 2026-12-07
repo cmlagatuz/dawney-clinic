@@ -1,0 +1,99 @@
+name: ASTRA-014 genuine Chromium private-network isolation gate
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra014-chromium-network-isolation.yml'
+      - 'scripts/ci/astra014-netns-diagnostic.sh'
+permissions:
+  contents: read
+
+jobs:
+  independently-enforced-loopback-only-chromium:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/014-genuine-chromium-netns-20261207' &&
+      github.base_ref == 'ai/astra/013-pr192-genuine-chromium-ci-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Checkout exact child source before isolation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify frozen PR193 and strict two-path CI-only delta
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = 5df621d71ccf7f6845d2e3343b34dd3d35c65a74
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = 5df621d71ccf7f6845d2e3343b34dd3d35c65a74
+          test "$(git rev-parse HEAD^^)" = c4862e8b88fec883bd8e1b928b801d0dd4d87ece
+          test "$(git rev-parse 'HEAD^^{tree}')" = 7d12f8f7b4ebf297b4fb2f600d1aa6f44610d3c6
+          git diff --name-only --no-renames HEAD^ HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/astra014-chromium-network-isolation.yml scripts/ci/astra014-netns-diagnostic.sh > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          for path in .github/workflows/astra014-chromium-network-isolation.yml scripts/ci/astra014-netns-diagnostic.sh; do
+            test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = 100644
+          done
+          test "$(git rev-parse HEAD:web/tests/booking-return-readiness.browser.test.mjs)" = 5fcc88c6a46635cc2ba2df0678385917dafdcad5
+          test "$(git ls-tree -r HEAD web)" = "$(git ls-tree -r HEAD^ web)"
+          test "$(git ls-tree -r HEAD supabase/migrations)" = "$(git ls-tree -r HEAD^ supabase/migrations)"
+          test "$(git ls-tree -r HEAD scripts/browser)" = "$(git ls-tree -r HEAD^ scripts/browser)"
+          bash -n scripts/ci/astra014-netns-diagnostic.sh
+          echo "ASTRA014_EXACT_HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}') WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA014_DIAGNOSTIC_BLOB=5fcc88c6a46635cc2ba2df0678385917dafdcad5'
+
+      - name: Install Node22 from hosted runner before isolation
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: npm ci exact pinned lockfile before isolation
+        shell: bash
+        working-directory: web
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1);console.log('ASTRA014_SETUP_NODE='+process.version)"
+
+      - name: Enforce private Linux network/PID namespace, deny external IPv4 IPv6, prove loopback, run unchanged Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/astra014-netns-diagnostic.sh host | tee "$RUNNER_TEMP/astra014-isolation.log"
+          grep -F 'ASTRA014_UNPRIVILEGED_PROOF ' "$RUNNER_TEMP/astra014-isolation.log"
+          grep -E '^ASTRA014_BLOCK_IPV4=(ENETUNREACH|EHOSTUNREACH) ' "$RUNNER_TEMP/astra014-isolation.log"
+          grep -E '^ASTRA014_BLOCK_IPV6=(ENETUNREACH|EHOSTUNREACH) ' "$RUNNER_TEMP/astra014-isolation.log"
+          grep -Fx 'ASTRA014_LOOPBACK_HTTP_PASS=200' "$RUNNER_TEMP/astra014-isolation.log"
+          grep -F 'ASTRA014_CHROME_VERSION=' "$RUNNER_TEMP/astra014-isolation.log"
+          grep -F 'ASTRA014_ISOLATED_DIAGNOSTIC_PASS_ONLY:' "$RUNNER_TEMP/astra014-isolation.log"
+
+      - name: Preserve bounded failure and actual step identities
+        if: always()
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA014_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$EXACT_HEAD"
+          if test -s "$RUNNER_TEMP/astra014-isolation.log"; then
+            grep -E 'ASTRA014_(BLOCKED|NETNS_PRIVATE|UNPRIVILEGED_PROOF|BLOCK_IPV[46]|LOOPBACK_HTTP_PASS|CHROME_VERSION|ISOLATED_DIAGNOSTIC_PASS_ONLY)' "$RUNNER_TEMP/astra014-isolation.log" || true
+          else
+            echo 'ASTRA014_STOP: isolation step did not execute'
+          fi
+          if test -s "$RUNNER_TEMP/astra014-tap.log"; then
+            grep -E 'CLOUD-010 synthetic Chromium [12]/2|CLOUD-010 negative oracle|^not ok |^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/astra014-tap.log" || true
+          else
+            echo 'ASTRA014_STOP: no isolated Chromium TAP evidence'
+          fi
+          echo 'Original 313/314 and 341/342 FAIL remain; seventh HOLD; clinical NO-GO.'
