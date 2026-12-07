@@ -24,6 +24,48 @@ const sample = `(()=>({
  eligibilityReads:window.__cloudIntegrated?.ownerEligibilityReads?.length
 }))()`
 
+
+const bookingSelection = `(()=>({
+ serviceId:document.querySelector('form.book-form input[name=service]:checked')?.value??null,
+ date:[...document.querySelectorAll('form.book-form label')].find(x=>x.textContent.trim().startsWith('Date'))?.querySelector('select')?.value??null,
+ startsAtUtc:document.querySelector('form.book-form input[name=slot]:checked')?.value??null,
+ resourceId:[...document.querySelectorAll('form.book-form label')].find(x=>x.textContent.trim().startsWith('Option'))?.querySelector('select')?.value??null
+}))()`
+const intentKey='dawney.publicBookingIntent.v1'
+function verifyBookingContinuity(expected,actual,stored){
+ assert.ok(expected?.serviceId&&expected?.date&&expected?.startsAtUtc&&expected?.resourceId,
+  'original complete service/date/slot/resource must be recorded')
+ assert.equal(actual?.serviceId,expected.serviceId,'restored service differs')
+ assert.equal(actual?.date,expected.date,'restored clinic date differs')
+ assert.equal(actual?.startsAtUtc,expected.startsAtUtc,'restored UTC slot differs')
+ assert.equal(stored?.serviceId,expected.serviceId,'persisted service intent missing/altered')
+ assert.equal(stored?.resourceId,expected.resourceId,'persisted resource intent missing/altered')
+ assert.equal(stored?.startsAtUtc,expected.startsAtUtc,'persisted slot intent missing/altered')
+ if(actual?.resourceId)assert.equal(actual.resourceId,expected.resourceId,'visible resource option differs')
+ return true
+}
+async function readBookingIntent(browser){
+ return browser.value(`(()=>{try{const x=JSON.parse(sessionStorage.getItem('dawney.publicBookingIntent.v1')||'null');return x?{serviceId:x.serviceId??null,resourceId:x.resourceId??null,startsAtUtc:x.startsAtUtc??null}:null}catch{return null}})()`)
+}
+async function diagnosticFailure(browser,started,error){
+ let state={unavailable:true}
+ try{state=await browser.value(sample)}catch{}
+ let elapsedMs=null
+ try{elapsedMs=Math.round((await browser.value('performance.now()'))-started)}catch{}
+ // Only categorized booleans and counters. Never include DOM content, UUIDs,
+ // selected values, tokens, credentials, identities, or full URLs.
+ const safe={route:state.pathname==='/book'?'book':state.pathname==='/auth/signin'?'signin':'other',
+  form:state.form===true,patientStep:state.patientStep===true,
+  guestStep:state.form===true&&state.patientStep!==true,
+  ownerChecking:state.ownerChecking===true,patientChecking:state.patientChecking===true,
+  authSubmits:Number.isInteger(state.authSubmits)?state.authSubmits:null,
+  eligibilityReads:Number.isInteger(state.eligibilityReads)?state.eligibilityReads:null,
+  unexpected:Number.isInteger(state.unexpected)?state.unexpected:null,
+  writes:Number.isInteger(state.unauthorizedWrites)?state.unauthorizedWrites:null,
+  elapsedMs,category:error?.name==='AssertionError'?'assertion':'readiness-or-runtime'}
+ console.error('CLOUD-011 bounded readiness FAIL '+JSON.stringify(safe))
+}
+
 async function openGuestBooking(browser,origin){
  await browser.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+releaseClinicFixture.toString()+')()'})
  await browser.goto(origin+'/book?actor=visitor&theme=light&reset=1')
@@ -56,9 +98,11 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      assert.equal(await browser.value('new URLSearchParams(location.search).get("next")'),'/book')
      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,
       'PII-free auth return URL')
-     const intent=await browser.value('sessionStorage.getItem("dawney.publicBookingIntent.v1")')
-     assert.equal(typeof intent,'string','non-PII booking intent persists')
-     assert.equal(intent.includes('Synthetic Patient'),false)
+     const pre=await browser.value(bookingSelection)
+     const persistedBefore=await readBookingIntent(browser)
+     const expected={...pre,resourceId:persistedBefore?.resourceId}
+     verifyBookingContinuity(expected,pre,persistedBefore)
+     assert.equal(JSON.stringify(persistedBefore).includes('Synthetic Patient'),false)
      await browser.value('document.querySelector("input[type=email]").focus();true')
      await browser.send('Input.insertText',{text:'synthetic-release-owner@example.test'})
      await browser.value('document.querySelector("input[type=password]").focus();true')
@@ -66,20 +110,31 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      await browser.value('document.querySelector("form button[type=submit],form button").click();true')
      await browser.until('location.pathname==="/book"',9000)
      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
-     await browser.until('!!document.querySelector("form.book-form")',9000)
-     const initial=await browser.value(sample),t0=await browser.value('performance.now()')
-     // The old test stops at form presence, but form can be an anonymous
-     // or an asynchronous verified-owner render. Require real DOM readiness.
-     await browser.until(patientStep,9000)
-     const heading=await browser.value('document.body.textContent.includes("Your patient and request")')
-     assert.equal(heading,true,'patient-step assertion remains mandatory')
-     await browser.until(petReady,9000)
-     const ready=await browser.value(sample),t1=await browser.value('performance.now()')
-     assert.equal(ready.patientStep,true)
-     assert.equal(ready.authSubmits,1,'never submit Auth twice')
-     assert.equal(ready.unauthorizedWrites,0,'authentication/navigation never writes appointment')
-     assert.equal(ready.unexpected,0,'no unapproved remote origin')
-     assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false)
+     const observationStart=await browser.value('performance.now()')
+     let initial,ready,t0,t1
+     try{
+      await browser.until('!!document.querySelector("form.book-form")',9000)
+      initial=await browser.value(sample)
+      t0=await browser.value('performance.now()')
+      // A guest and an authenticated owner both have form.book-form.
+      await browser.until(patientStep,9000)
+      const heading=await browser.value('document.body.textContent.includes("Your patient and request")')
+      assert.equal(heading,true,'patient-step assertion remains mandatory')
+      await browser.until(petReady,9000)
+      const restored=await browser.value(bookingSelection)
+      const persistedAfter=await readBookingIntent(browser)
+      verifyBookingContinuity(expected,restored,persistedAfter)
+      ready=await browser.value(sample)
+      t1=await browser.value('performance.now()')
+      assert.equal(ready.patientStep,true)
+      assert.equal(ready.authSubmits,1,'never submit Auth twice')
+      assert.equal(ready.unauthorizedWrites,0,'authentication/navigation never writes appointment')
+      assert.equal(ready.unexpected,0,'no unapproved remote origin')
+      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false)
+     }catch(error){
+      await diagnosticFailure(browser,observationStart,error)
+      throw error
+     }
      // Only state classifications and elapsed time. Never log credentials,
      // patient names, tokens, full URLs, DOM text, or clinical values.
      console.log('CLOUD-010 synthetic Chromium '+run+'/2 '+JSON.stringify({
@@ -125,3 +180,18 @@ test('CLOUD-010 negative oracle: a guest booking form never qualifies as the pat
    delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY
   }
  })
+
+test('CLOUD-011 negative oracle: lost, altered, and incomplete booking intent fail',()=>{
+ const original={serviceId:'service-a',resourceId:'resource-a',date:'2026-11-20',startsAtUtc:'2026-11-20T12:30:00Z'}
+ const stored={serviceId:original.serviceId,resourceId:original.resourceId,startsAtUtc:original.startsAtUtc}
+ assert.equal(verifyBookingContinuity(original,original,stored),true)
+ for(const bad of [
+  {actual:{...original,serviceId:null},stored},
+  {actual:{...original,date:'2026-11-21'},stored},
+  {actual:{...original,startsAtUtc:null},stored},
+  {actual:original,stored:null},
+  {actual:original,stored:{...stored,serviceId:'changed-service'}},
+  {actual:original,stored:{...stored,resourceId:null}},
+  {actual:original,stored:{...stored,startsAtUtc:'2026-11-20T13:00:00Z'}}
+ ])assert.throws(()=>verifyBookingContinuity(original,bad.actual,bad.stored))
+})
