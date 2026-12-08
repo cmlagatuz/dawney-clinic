@@ -104,7 +104,6 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      await browser.send('Input.insertText',{text:'fixture-only-password'})
      await browser.value('document.querySelector("form button[type=submit],form button").click();true')
      let initial,ready,t0,t1
-     try{
       await browser.until('location.pathname==="/book"',9000)
       assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
       await browser.until('!!document.querySelector("form.book-form")',9000)
