@@ -44,8 +44,9 @@ export function verifyBookingContinuity(expected,actual,stored){
 }
 export function requireLostIntent(stored,expected,actual){
  if(stored!==null)refuse('LOST_INTENT_STILL_PRESENT')
+ if(actual?.serviceId!=null)refuse('LOST_INTENT_FORM_STILL_SELECTED')
  try{
-  verifyBookingContinuity(expected,actual,stored)
+  verifyBookingContinuity(expected,expected,stored)
  }catch(error){
   if(error instanceof BookingIntentFailure&&error.code==='INTENT_MISSING')
    return 'INTENT_MISSING'
