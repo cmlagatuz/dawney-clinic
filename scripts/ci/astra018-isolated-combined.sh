@@ -35,7 +35,7 @@ host)
     ASTRA018_WORKSPACE="$PWD" ASTRA018_CHROME="$browser" ASTRA018_TEMP="$RUNNER_TEMP" \
     ASTRA018_RUN_ID="$GITHUB_RUN_ID" ASTRA018_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
     /usr/bin/unshare --net --ipc --pid --fork --mount-proc \
-    /bin/bash "$PWD/scripts/ci/astra018-netns-diagnostic.sh" configure \
+    /bin/bash "$PWD/scripts/ci/astra018-isolated-combined.sh" configure \
     || stop "privileged netns creation, denial proof or diagnostic failed: no fallback"
 ;;
 configure)
@@ -53,7 +53,7 @@ configure)
     ASTRA018_PARENT_NETNS="$ASTRA018_PARENT_NETNS" ASTRA018_UID="$ASTRA018_UID" \
     ASTRA018_WORKSPACE="$ASTRA018_WORKSPACE" ASTRA018_CHROME="$ASTRA018_CHROME" \
     ASTRA018_TEMP="$ASTRA018_TEMP" ASTRA018_RUN_ID="$ASTRA018_RUN_ID" ASTRA018_ATTEMPT="$ASTRA018_ATTEMPT" \
-    /bin/bash "$ASTRA018_WORKSPACE/scripts/ci/astra018-netns-diagnostic.sh" execute \
+    /bin/bash "$ASTRA018_WORKSPACE/scripts/ci/astra018-isolated-combined.sh" execute \
     || stop "nonroot isolated diagnostic failed"
 ;;
 execute)
