@@ -4,9 +4,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'vite'
-import {fileURLToPath} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {spawnSync} from 'node:child_process'
 import {withChromium} from '../../scripts/browser/cdp.mjs'
 import {releaseClinicFixture} from './fixtures/release-clinic-http.mjs'
+import {APPROVED_SYNTHETIC_SERVICE,independentlyApprovedResource,verifyBookingContinuity,requireLostIntent,BookingIntentFailure} from './booking-return-oracle.mjs'
 
 const patientStep = '!![...document.querySelectorAll("form.book-form .book-step h2")].find(h=>h.textContent.includes("Your patient and request"))'
 const petReady = '(()=>{const p=document.querySelector("form.book-form .patient-select select");return p?.value==="40000000-0000-4000-8000-000000000009" && p.selectedOptions.length===1 && !p.selectedOptions[0].disabled})()'
@@ -32,19 +37,6 @@ const bookingSelection = `(()=>({
  startsAtUtc:document.querySelector('form.book-form input[name=slot]:checked')?.value??null,
  resourceId:[...document.querySelectorAll('form.book-form label')].find(x=>x.textContent.trim().startsWith('Option'))?.querySelector('select')?.value??null
 }))()`
-const intentKey='dawney.publicBookingIntent.v1'
-function verifyBookingContinuity(expected,actual,stored){
- assert.ok(expected?.serviceId&&expected?.date&&expected?.startsAtUtc&&expected?.resourceId,
-  'original complete service/date/slot/resource must be recorded')
- assert.equal(actual?.serviceId,expected.serviceId,'restored service differs')
- assert.equal(actual?.date,expected.date,'restored clinic date differs')
- assert.equal(actual?.startsAtUtc,expected.startsAtUtc,'restored UTC slot differs')
- assert.equal(stored?.serviceId,expected.serviceId,'persisted service intent missing/altered')
- assert.equal(stored?.resourceId,expected.resourceId,'persisted resource intent missing/altered')
- assert.equal(stored?.startsAtUtc,expected.startsAtUtc,'persisted slot intent missing/altered')
- if(actual?.resourceId)assert.equal(actual.resourceId,expected.resourceId,'visible resource option differs')
- return true
-}
 async function readBookingIntent(browser){
  return browser.value(`(()=>{try{const x=JSON.parse(sessionStorage.getItem('dawney.publicBookingIntent.v1')||'null');return x?{serviceId:x.serviceId??null,resourceId:x.resourceId??null,startsAtUtc:x.startsAtUtc??null}:null}catch{return null}})()`)
 }
@@ -101,9 +93,9 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,
       'PII-free auth return URL')
      const persistedBefore=await readBookingIntent(browser)
-     const expected={...pre,resourceId:persistedBefore?.resourceId}
+     const expected={...pre,resourceId:independentlyApprovedResource(pre)}
      verifyBookingContinuity(expected,pre,persistedBefore)
-     assert.equal(JSON.stringify(persistedBefore).includes('Synthetic Patient'),false)
+     assert.ok(!JSON.stringify(persistedBefore).includes('Synthetic Patient'),'booking intent contains no patient fields')
      await browser.value('document.querySelector("input[type=email]").focus();true')
      await browser.send('Input.insertText',{text:'synthetic-release-owner@example.test'})
      await browser.value('document.querySelector("input[type=password]").focus();true')
@@ -182,21 +174,31 @@ test('CLOUD-010 negative oracle: a guest booking form never qualifies as the pat
   }
  })
 
-test('CLOUD-011 negative oracle: lost, altered, and incomplete booking intent fail',()=>{
- const original={serviceId:'service-a',resourceId:'resource-a',date:'2026-11-20',startsAtUtc:'2026-11-20T12:30:00Z'}
- const stored={serviceId:original.serviceId,resourceId:original.resourceId,startsAtUtc:original.startsAtUtc}
- assert.equal(verifyBookingContinuity(original,original,stored),true)
- for(const bad of [
-  {actual:{...original,serviceId:null},stored},
-  {actual:{...original,date:'2026-11-21'},stored},
-  {actual:{...original,startsAtUtc:null},stored},
-  {actual:original,stored:null},
-  {actual:original,stored:{...stored,serviceId:'changed-service'}},
-  {actual:original,stored:{...stored,resourceId:null}},
-  {actual:original,stored:{...stored,startsAtUtc:'2026-11-20T13:00:00Z'}}
- ])assert.throws(()=>verifyBookingContinuity(original,bad.actual,bad.stored))
+test('CLOUD-012 private resource oracle: altered, stale, absent and mismatched intent fail with fixed categories',()=>{
+ const original={serviceId:APPROVED_SYNTHETIC_SERVICE,resourceId:null,date:'2026-11-20',startsAtUtc:'2026-11-20T12:30:00Z'}
+ const expected={...original,resourceId:independentlyApprovedResource(original)}
+ const stored={serviceId:expected.serviceId,resourceId:expected.resourceId,startsAtUtc:expected.startsAtUtc}
+ assert.ok(verifyBookingContinuity(expected,original,stored))
+ const resource='40000000-0000-4000-8000-000000000099'
+ for(const [actual,intent,reason] of [
+  [original,{...stored,resourceId:resource},'INTENT_RESOURCE_MISMATCH'],
+  [original,{...stored,resourceId:null},'INTENT_RESOURCE_MISMATCH'],
+  [{...original,date:'2026-11-21'},stored,'DATE_MISMATCH'],
+  [{...original,startsAtUtc:null},stored,'SLOT_MISMATCH'],
+  [original,null,'INTENT_MISSING'],
+  [original,{...stored,serviceId:resource},'INTENT_SERVICE_MISMATCH'],
+  [original,{...stored,startsAtUtc:'2026-11-20T13:00:00Z'},'INTENT_SLOT_MISMATCH'],
+  [{...original,resourceId:resource},stored,'RESOURCE_MISMATCH']
+ ]){
+  assert.throws(()=>verifyBookingContinuity(expected,actual,intent),
+   error=>error instanceof BookingIntentFailure&&error.code===reason)
+ }
+ assert.throws(()=>independentlyApprovedResource({...original,resourceId:resource}),
+  error=>error.code==='APPROVED_RESOURCE_MISMATCH')
+ assert.throws(()=>requireLostIntent(stored,expected,original),
+  error=>error.code==='LOST_INTENT_STILL_PRESENT')
+ assert.ok(requireLostIntent(null,expected,original)==='INTENT_MISSING')
 })
-
 test('CLOUD-011 Chromium negative: missing original intent cannot qualify as restored booking', 
  {timeout:60000},async()=>{
  process.env.VITE_SUPABASE_URL='https://issue51-fixtures.supabase.co'
@@ -212,7 +214,7 @@ test('CLOUD-011 Chromium negative: missing original intent cannot qualify as res
    await browser.value('[...document.querySelectorAll("form.book-form button")].find(x=>x.textContent.includes("Sign in to continue")).click();true')
    await browser.until('location.pathname==="/auth/signin"',9000)
    const before=await readBookingIntent(browser)
-   const expected={...pre,resourceId:before?.resourceId}
+   const expected={...pre,resourceId:independentlyApprovedResource(pre)}
    verifyBookingContinuity(expected,pre,before)
    // Simulate a genuinely LOST PII-free tab intent, not a successful restoration.
    // Do not synthesize any appointment response or alter the application/fixture.
