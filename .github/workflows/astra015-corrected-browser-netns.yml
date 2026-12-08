@@ -1,0 +1,107 @@
+name: ASTRA-015 corrected CLOUD011 four-case isolated Chromium diagnostic
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra015-corrected-browser-netns.yml'
+      - 'scripts/ci/astra015-netns-diagnostic.sh'
+      - 'web/tests/booking-return-readiness.browser.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  cloud011-four-cases-in-private-chromium:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/015-corrected-cloud011-isolated-20261208' &&
+      github.base_ref == 'ai/astra/014-genuine-chromium-netns-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact combined diagnostic before network isolation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify frozen PR195 ancestry and exact three-path approved delta
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git merge-base 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6 HEAD)" = 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6
+          test "$(git rev-parse '9532c6101d08ba9cc5e0f4e91472b324bf5b44f6^{tree}')" = 57838d9acf5363d42e675ad9506d13637edd7689
+          git diff --name-only --no-renames 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6 HEAD | sort > "$RUNNER_TEMP/changed"
+          printf '%s\n' .github/workflows/astra015-corrected-browser-netns.yml scripts/ci/astra015-netns-diagnostic.sh web/tests/booking-return-readiness.browser.test.mjs > "$RUNNER_TEMP/approved"
+          diff -u "$RUNNER_TEMP/approved" "$RUNNER_TEMP/changed"
+          test "$(git ls-tree HEAD -- web/tests/booking-return-readiness.browser.test.mjs)" = "100644 blob d24d9d5ac364fe72393588b0788de20969d616df"$'\t'"web/tests/booking-return-readiness.browser.test.mjs"
+          for path in .github/workflows/astra015-corrected-browser-netns.yml scripts/ci/astra015-netns-diagnostic.sh; do
+            test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = 100644
+          done
+          for path in .github/workflows/astra014-chromium-network-isolation.yml scripts/ci/astra014-netns-diagnostic.sh .github/workflows/astra013-pr192-booking-return-diagnostic.yml web/tests/release-clinic.browser.test.mjs web/tests/connected/runtime-guard.test.mjs; do
+            test "$(git ls-tree HEAD -- "$path")" = "$(git ls-tree 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6 -- "$path")"
+          done
+          for path in web/src web/tests/fixtures supabase/migrations scripts/browser; do
+            test "$(git ls-tree -r HEAD -- "$path")" = "$(git ls-tree -r 9532c6101d08ba9cc5e0f4e91472b324bf5b44f6 -- "$path")"
+          done
+          bash -n scripts/ci/astra015-netns-diagnostic.sh
+          node --check web/tests/booking-return-readiness.browser.test.mjs
+          echo "ASTRA015_EXACT_SHA=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}') WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA015_CLOUD194_BLOB=d24d9d5ac364fe72393588b0788de20969d616df MODE=100644'
+          echo 'ASTRA015_SOURCE_PASS frozen prior CI, app, fixture, historical guards and 23 migrations'
+
+      - name: Setup Node.js 22 before isolation
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked web dependencies before network namespace
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1);console.log('ASTRA015_NODE='+process.version)"
+
+      - name: Enforce nonroot loopback-only netns, deny external IPv4 IPv6, run genuine four-case Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/astra015-netns-diagnostic.sh host 2>&1 | tee "$RUNNER_TEMP/astra015-evidence.log"
+          grep -F 'ASTRA015_NETNS_PRIVATE ' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -F 'ASTRA015_UNPRIVILEGED_PROOF ' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -E '^ASTRA015_BLOCK_IPV4=ENETUNREACH ' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -E '^ASTRA015_BLOCK_IPV6=ENETUNREACH ' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -Fx 'ASTRA015_LOOPBACK_HTTP_PASS=200' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -F 'ASTRA015_CHROME_VERSION=' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -F 'CLOUD-011 synthetic lost-intent negative ' "$RUNNER_TEMP/astra015-evidence.log"
+          grep -F 'ASTRA015_ISOLATED_DIAGNOSTIC_PASS_ONLY:' "$RUNNER_TEMP/astra015-evidence.log"
+
+      - name: Collect sanitized failure evidence and exact run identity
+        if: always()
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA015_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$EXACT_HEAD"
+          if test -s "$RUNNER_TEMP/astra015-evidence.log"; then
+            grep -E 'ASTRA015_(BLOCKED|NETNS_PRIVATE|UNPRIVILEGED_PROOF|BLOCK_IPV[46]|LOOPBACK_HTTP_PASS|CHROME_VERSION|ISOLATED_DIAGNOSTIC_PASS_ONLY)' "$RUNNER_TEMP/astra015-evidence.log" || true
+          else
+            echo 'ASTRA015_STOP: isolation proof not available'
+          fi
+          if test -s "$RUNNER_TEMP/astra015-tap.log"; then
+            grep -E 'CLOUD-010 synthetic Chromium [12]/2|CLOUD-010 negative oracle|CLOUD-011 synthetic lost-intent negative|CLOUD-011 bounded readiness FAIL|^not ok |^ok [1-4] |^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/astra015-tap.log" || true
+          else
+            echo 'ASTRA015_STOP: corrected native four-case TAP not available'
+          fi
+          echo 'Original frozen 313/314 FAIL and current 341/342 FAIL unchanged. Seventh HOLD; clinical NO-GO.'
