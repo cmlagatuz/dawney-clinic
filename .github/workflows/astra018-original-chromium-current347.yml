@@ -1,0 +1,123 @@
+name: ASTRA-018 exact CLOUD013 original Chromium plus current347 release9 (offline)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra018-original-chromium-current347.yml'
+      - 'scripts/ci/astra018-isolated-combined.sh'
+      - 'web/tests/release-clinic.browser.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  original-three-chromium-plus-current347-release9:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/018-cloud013-original-chromium-3479-20261208' &&
+      github.base_ref == 'ai/astra/017-current347-release9-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - name: Checkout exact candidate SHA without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify immutable base, exact CLOUD blob, three-path boundary and historical guards
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          frozen=11537e6fab381c71b9b8b426f564ca5ee43659ec
+          test "$EXPECTED_BASE" = "$frozen"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git merge-base "$frozen" HEAD)" = "$frozen"
+          test "$(git rev-parse "$frozen^{tree}")" = 3b79a01da143c405045adc4baf735bd5473a86db
+          git diff --name-only --no-renames "$frozen" HEAD | sort > "$RUNNER_TEMP/changed"
+          printf '%s\n' \
+            '.github/workflows/astra018-original-chromium-current347.yml' \
+            'scripts/ci/astra018-isolated-combined.sh' \
+            'web/tests/release-clinic.browser.test.mjs' > "$RUNNER_TEMP/approved"
+          diff -u "$RUNNER_TEMP/approved" "$RUNNER_TEMP/changed"
+          test "$(git ls-tree HEAD -- web/tests/release-clinic.browser.test.mjs)" = \
+            "100644 blob ef1e73d54093b518fd14280f319763ca686ff92e"$'\t'"web/tests/release-clinic.browser.test.mjs"
+          for p in .github/workflows/astra018-original-chromium-current347.yml scripts/ci/astra018-isolated-combined.sh; do
+            test "$(git ls-tree HEAD -- "$p" | awk '{print $1}')" = 100644
+          done
+          test "$(git rev-parse HEAD:web/package-lock.json)" = 418da74350f52725cb9130fdc77f9a360aabbb30
+          test "$(git rev-parse HEAD:web/package.json)" = a2db0916f27a0a056f44ac8a91cbf45a2343a099
+          test "$(git rev-parse HEAD:scripts/release)" = 21b28929f2f1a8890f41dad1e5a34381fb5c7c74
+          test "$(git rev-parse HEAD:scripts/release/mandatory-test-gate.mjs)" = c7e78077718ffee325b5d7a9964c43c99538e73a
+          test "$(git rev-parse HEAD:.github/workflows/phase3-release.yml)" = 00c4f18043239fb8a5ddd422f4fff61653a18a72
+          test "$(git rev-parse HEAD:.github/workflows/astra017-exact-current347-release9.yml)" = 5b2c2f49fc54f50129ed6577374cca9b7cdb79ae
+          test "$(git rev-parse HEAD:scripts/ci/astra014-netns-diagnostic.sh)" = 3a87b36778e5fdba7fcd3735d761070b30619d08
+          for path in web/src web/tests/fixtures scripts/browser supabase/migrations; do
+            test "$(git ls-tree -r HEAD -- "$path")" = "$(git ls-tree -r "$frozen" -- "$path")"
+          done
+          grep -Fq 'node scripts/release/mandatory-test-gate.mjs all 314 9' .github/workflows/phase3-release.yml
+          bash -n scripts/ci/astra018-isolated-combined.sh
+          node --check web/tests/release-clinic.browser.test.mjs
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          const src=readFileSync('web/tests/release-clinic.browser.test.mjs','utf8')
+          assert.deepEqual([...src.matchAll(/^test\('(CLOUD RELEASE: [^']+)'/gm)].map(x=>x[1]),[
+            'CLOUD RELEASE: full clinic owner-to-operator route acceptance with source-gated finance and clinical',
+            'CLOUD RELEASE: real public discovery, 360/768/1440 light/dark and PII-free booking sign-in return',
+            'CLOUD RELEASE: chart 50/51, creator versus editor, safe draft CAS and role privacy'
+          ])
+          console.log('ASTRA018_THREE_ORIGINAL_NAMED_TESTS_VERIFIED')
+          NODE
+          echo "ASTRA018_SOURCE_HEAD=$(git rev-parse HEAD) TREE=$(git rev-parse 'HEAD^{tree}') WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA018_APPROVED_CLOUD_BLOB=ef1e73d54093b518fd14280f319763ca686ff92e MODE=100644'
+          echo 'ASTRA018_PROVENANCE_PASS three authorized paths, unchanged app, fixtures, 23 migrations, lockfile and historical guards'
+
+      - name: Setup Node 22 before isolation
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install exact pinned npm dependencies before isolation
+        shell: bash
+        working-directory: web
+        run: |
+          set -euo pipefail
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1); console.log('ASTRA018_NODE='+process.version)"
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Nonroot private netns Chromium 3 of 3 then exact current347 and release9
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/astra018-isolated-combined.sh host 2>&1 | tee "$RUNNER_TEMP/astra018-proof.log"
+          grep -F 'ASTRA018_NETNS_PRIVATE ' "$RUNNER_TEMP/astra018-proof.log"
+          grep -F 'ASTRA018_UNPRIVILEGED_PROOF ' "$RUNNER_TEMP/astra018-proof.log"
+          grep -E '^ASTRA018_BLOCK_IPV4=ENETUNREACH ' "$RUNNER_TEMP/astra018-proof.log"
+          grep -E '^ASTRA018_BLOCK_IPV6=ENETUNREACH ' "$RUNNER_TEMP/astra018-proof.log"
+          grep -Fx 'ASTRA018_LOOPBACK_HTTP_PASS=200' "$RUNNER_TEMP/astra018-proof.log"
+          grep -F 'ASTRA018_CHROME_VERSION=' "$RUNNER_TEMP/astra018-proof.log"
+          grep -F 'ASTRA018_COMBINED_CANDIDATE_PASS_DIAGNOSTIC_ONLY:' "$RUNNER_TEMP/astra018-proof.log"
+
+      - name: Preserve run and safe failure classifications on all outcomes
+        if: always()
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA018_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$EXACT_HEAD"
+          if test -f "$RUNNER_TEMP/astra018-proof.log"; then
+            grep -E '^ASTRA018_(BLOCKED|NETNS_PRIVATE|UNPRIVILEGED_PROOF|BLOCK_IPV[46]|LOOPBACK_HTTP_PASS|CHROME_VERSION|CHROMIUM_EXIT|FAILED_BROWSER_CASE|SANITIZED_READINESS|BROWSER_TAP|APPROVED_TEST_ASSERTIONS_PASS|MANDATORY_EXIT|MANDATORY_FAILED|MANDATORY_PASS|COMBINED_CANDIDATE_PASS_DIAGNOSTIC_ONLY)' "$RUNNER_TEMP/astra018-proof.log" || true
+          else
+            echo 'ASTRA018_NOT_EXECUTED: prerequisite or isolation entry failed'
+          fi
+          echo 'ASTRA018_HISTORICAL_PR191=313/314 FAIL and 341/342 FAIL'
+          echo 'ASTRA018_ORIGINAL_STATIC=FAIL expected314 actual347, no historical waiver; seventh HOLD clinical NO-GO'
