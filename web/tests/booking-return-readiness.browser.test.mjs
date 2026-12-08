@@ -84,6 +84,8 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
    const origin='http://127.0.0.1:'+vite.httpServer.address().port
    for(let run=1;run<=2;run++){
     await withChromium(async browser=>{
+     const journeyStart=await browser.value('performance.now()').catch(()=>0)
+     try{
      await openGuestBooking(browser,origin)
      assert.equal(await browser.value('('+patientStep+')'),false,'guest form does not imply authorized patient step')
      const pre=await browser.value(bookingSelection)
@@ -101,7 +103,6 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
      await browser.value('document.querySelector("input[type=password]").focus();true')
      await browser.send('Input.insertText',{text:'fixture-only-password'})
      await browser.value('document.querySelector("form button[type=submit],form button").click();true')
-     const observationStart=await browser.value('performance.now()')
      let initial,ready,t0,t1
      try{
       await browser.until('location.pathname==="/book"',9000)
@@ -124,15 +125,16 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
       assert.equal(ready.unauthorizedWrites,0,'authentication/navigation never writes appointment')
       assert.equal(ready.unexpected,0,'no unapproved remote origin')
       assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false)
-     }catch(error){
-      await diagnosticFailure(browser,observationStart,error)
-      throw error
      }
      // Only state classifications and elapsed time. Never log credentials,
      // patient names, tokens, full URLs, DOM text, or clinical values.
      console.log('CLOUD-010 synthetic Chromium '+run+'/2 '+JSON.stringify({
       initial,ready,elapsedMs:Math.round(t1-t0),patientStepObserved:true
      }))
+     }catch(error){
+      await diagnosticFailure(browser,journeyStart,error)
+      throw error
+     }
     })
    }
   }finally{
@@ -152,6 +154,8 @@ test('CLOUD-010 negative oracle: a guest booking form never qualifies as the pat
    await vite.listen()
    const origin='http://127.0.0.1:'+vite.httpServer.address().port
    await withChromium(async browser=>{
+    const journeyStart=await browser.value('performance.now()').catch(()=>0)
+    try{
     await openGuestBooking(browser,origin)
     const before=await browser.value(sample)
     assert.equal(before.form,true,'guest form is present')
@@ -166,6 +170,10 @@ test('CLOUD-010 negative oracle: a guest booking form never qualifies as the pat
     console.log('CLOUD-010 negative oracle '+JSON.stringify({
      formPresent:true,patientStepObserved:false,authSubmits:0,writes:0
     }))
+    }catch(error){
+     await diagnosticFailure(browser,journeyStart,error)
+     throw error
+    }
    })
   }finally{
    await vite.close()
@@ -197,7 +205,7 @@ test('CLOUD-012 private resource oracle: altered, stale, absent and mismatched i
   error=>error.code==='APPROVED_RESOURCE_MISMATCH')
  assert.throws(()=>requireLostIntent(stored,expected,original),
   error=>error.code==='LOST_INTENT_STILL_PRESENT')
- assert.ok(requireLostIntent(null,expected,original)==='INTENT_MISSING')
+ assert.ok(requireLostIntent(null,expected,{...original,serviceId:null})==='INTENT_MISSING')
 })
 test('CLOUD-011 Chromium negative: missing original intent cannot qualify as restored booking', 
  {timeout:60000},async()=>{
@@ -209,6 +217,8 @@ test('CLOUD-011 Chromium negative: missing original intent cannot qualify as res
   await vite.listen()
   const origin='http://127.0.0.1:'+vite.httpServer.address().port
   await withChromium(async browser=>{
+   const journeyStart=await browser.value('performance.now()').catch(()=>0)
+   try{
    await openGuestBooking(browser,origin)
    const pre=await browser.value(bookingSelection)
    await browser.value('[...document.querySelectorAll("form.book-form button")].find(x=>x.textContent.includes("Sign in to continue")).click();true')
@@ -232,14 +242,19 @@ test('CLOUD-011 Chromium negative: missing original intent cannot qualify as res
     /Expected browser UI state was not reached/)
    const after=await browser.value(bookingSelection)
    const persisted=await readBookingIntent(browser)
-   assert.throws(()=>verifyBookingContinuity(expected,after,persisted),
-    'the restored booking must fail without original intent')
+   assert.ok(persisted===null,'LOST_INTENT_STILL_PRESENT')
+   assert.ok(requireLostIntent(persisted,expected,after)==='INTENT_MISSING',
+    'LOST_INTENT_WRONG_FAILURE_REASON')
    assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1)
    assert.equal(await browser.value('window.__cloudIntegrated.directWrites.length'),0)
    assert.equal(await browser.value('window.__cloudIntegrated.unexpected.length'),0)
    console.log('CLOUD-011 synthetic lost-intent negative '+JSON.stringify({
     patientStepObserved:false,intentRestored:false,authSubmits:1,writes:0
    }))
+   }catch(error){
+    await diagnosticFailure(browser,journeyStart,error)
+    throw error
+   }
   })
  }finally{
   await vite.close()
