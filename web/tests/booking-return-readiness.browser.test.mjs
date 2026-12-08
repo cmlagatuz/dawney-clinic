@@ -260,3 +260,36 @@ test('CLOUD-011 Chromium negative: missing original intent cannot qualify as res
   delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY
  }
 })
+
+test('CLOUD-012 native TAP privacy: deliberately failing selected identifiers never appear in output',
+ {timeout:15000},()=>{
+ const dir=mkdtempSync(join(tmpdir(),'cloud012-private-tap-'))
+ const file=join(dir,'redacted-intent-negative.test.mjs')
+ const marker='SYNTHETIC_PRIVATE_MARKER_7T8Q9R_DO_NOT_EMIT'
+ const altered='SYNTHETIC_PRIVATE_MARKER_2K3V4W_DO_NOT_EMIT'
+ try{
+  const oracleUrl=new URL('./booking-return-oracle.mjs',import.meta.url).href
+  const payload=[
+   "import test from 'node:test'",
+   "import {verifyBookingContinuity,APPROVED_SYNTHETIC_SERVICE} from "+JSON.stringify(oracleUrl),
+   "test('fixed-category private intent failure',()=>{",
+   "const expected={serviceId:APPROVED_SYNTHETIC_SERVICE,resourceId:"+JSON.stringify(marker)+",date:'synthetic-day',startsAtUtc:'synthetic-utc'}",
+   "const actual={...expected,resourceId:null}",
+   "const persisted={...expected,resourceId:"+JSON.stringify(altered)+"}",
+   "verifyBookingContinuity(expected,actual,persisted)",
+   "})"
+  ].join('\n')
+  writeFileSync(file,payload,{mode:0o600})
+  const result=spawnSync(process.execPath,['--test','--test-reporter=tap',file],
+   {encoding:'utf8',timeout:10000,maxBuffer:1048576})
+  const output=(result.stdout??'')+(result.stderr??'')
+  assert.ok(result.status===1,'privacy negative must produce a genuine native TAP failure')
+  assert.ok(/not ok/.test(output),'native TAP must record the failed assertion')
+  assert.ok(output.includes('INTENT_RESOURCE_MISMATCH'),
+   'native TAP must retain only the fixed resource mismatch category')
+  assert.ok(!output.includes(marker)&&!output.includes(altered),
+   'native TAP must not expose selected service/resource/date/slot values')
+ }finally{
+  rmSync(dir,{force:true,recursive:true})
+ }
+})
