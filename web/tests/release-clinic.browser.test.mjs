@@ -7,6 +7,7 @@ import {createServer} from 'vite'
 import {fileURLToPath} from 'node:url'
 import {withChromium} from '../../scripts/browser/cdp.mjs'
 import {releaseClinicFixture} from './fixtures/release-clinic-http.mjs'
+import {independentlyApprovedResource,verifyBookingContinuity} from './booking-return-oracle.mjs'
 
 
 /** Fixture is a copy of PR105's offline HTTP interceptor, augmented only in
@@ -312,26 +313,45 @@ test('CLOUD RELEASE: real public discovery, 360/768/1440 light/dark and PII-free
       assert.ok(Number.isFinite(Date.parse(slot)))
       assert.equal(new Date(slot).getUTCMinutes()%15,0,'quarter-hour grid in synthetic Manila schedule')
       await browser.value('document.querySelector("form.book-form input[name=slot]").click();true')
+      // A guest form has the same form.book-form selector as the owner step.
+      assert.equal(await browser.value('!![...document.querySelectorAll("form.book-form .book-step h2")].find(x=>x.textContent.includes("Your patient and request"))'),false,'guest cannot enter patient step')
+      assert.equal(await browser.value('!!document.querySelector("form.book-form .patient-select select")'),false,'guest has no eligible patient selector')
+      const bookingDOM='(()=>({serviceId:document.querySelector("form.book-form input[name=service]:checked")?.value??null,date:[...document.querySelectorAll("form.book-form label")].find(x=>x.textContent.trim().startsWith("Date"))?.querySelector("select")?.value??null,startsAtUtc:document.querySelector("form.book-form input[name=slot]:checked")?.value??null,resourceId:[...document.querySelectorAll("form.book-form label")].find(x=>x.textContent.trim().startsWith("Option"))?.querySelector("select")?.value??null}))()'
+      const savedIntent='(()=>{try{const x=JSON.parse(sessionStorage.getItem("dawney.publicBookingIntent.v1")||"null");return x?{serviceId:x.serviceId??null,resourceId:x.resourceId??null,startsAtUtc:x.startsAtUtc??null}:null}catch{return null}})()'
+      const before=await browser.value(bookingDOM)
+      const expected={...before,resourceId:independentlyApprovedResource(before)}
+      assert.ok(before.date===date&&before.startsAtUtc===slot,'selected pre-auth date and time are retained')
       await browser.value('[...document.querySelectorAll("form.book-form button")].find(x=>x.textContent.includes("Sign in to continue")).click();true')
       await browser.until('location.pathname==="/auth/signin"',9000)
       assert.equal(await browser.value('new URLSearchParams(location.search).get("next")'),'/book')
-      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,
-        'no patient IDs carried through login redirect')
+      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,'no patient IDs carried through login redirect')
       const intent=await browser.value('sessionStorage.getItem("dawney.publicBookingIntent.v1")')
       assert.equal(typeof intent,'string','only non-PII booking intent survives')
       assert.equal(intent.includes('Synthetic Patient'),false)
+      verifyBookingContinuity(expected,before,await browser.value(savedIntent))
       await browser.value('document.querySelector("input[type=email]").focus();true')
       await browser.send('Input.insertText',{text:'synthetic-release-owner@example.test'})
       await browser.value('document.querySelector("input[type=password]").focus();true')
       await browser.send('Input.insertText',{text:'fixture-only-password'})
       await browser.value('document.querySelector("form button[type=submit],form button").click();true')
       await browser.until('location.pathname==="/book"',9000)
-      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1)
-      await browser.until('!!document.querySelector("form.book-form")',9000)
-      assert.equal(await browser.value('document.body.textContent.includes("Your patient and request")'),true,
-        'verified owner returns to intended booking with its patient step')
-      assert.equal(await browser.value('window.__cloudIntegrated.directWrites.length'),0,
-        'authentication navigation did not create an appointment')
+      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
+      // Do not accept generic form presence as signed-in readiness.
+      try{
+        await browser.until('(()=>{const f=document.querySelector("form.book-form"),p=f?.querySelector(".patient-select select");return [...document.querySelectorAll("form.book-form .book-step h2")].some(x=>x.textContent.includes("Your patient and request"))&&p?.value==="40000000-0000-4000-8000-000000000009"&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled})()',9000)
+      }catch(error){
+        const state=await browser.value('(()=>{const f=document.querySelector("form.book-form"),p=f?.querySelector(".patient-select select");return {route:location.pathname==="/book"?"book":"other",form:!!f,patientStep:[...document.querySelectorAll("form.book-form .book-step h2")].some(x=>x.textContent.includes("Your patient and request")),eligible:!!(p?.value&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled),authSubmits:window.__cloudIntegrated?.authSubmits??null,eligibilityReads:window.__cloudIntegrated?.ownerEligibilityReads?.length??null,writes:window.__cloudIntegrated?.directWrites?.length??null,unexpected:window.__cloudIntegrated?.unexpected?.length??null}})()')
+        console.error('CLOUD-013 bounded patient readiness FAIL '+JSON.stringify(state))
+        throw error
+      }
+      assert.equal(await browser.value('document.body.textContent.includes("Your patient and request")'),true,'verified owner returns to intended booking with its patient step')
+      assert.equal(await browser.value('(()=>{const p=document.querySelector("form.book-form .patient-select select");return p?.value==="40000000-0000-4000-8000-000000000009"&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled})()'),true,'eligible patient is selected')
+      verifyBookingContinuity(expected,await browser.value(bookingDOM),await browser.value(savedIntent))
+      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'no duplicate Auth submission')
+      assert.equal(await browser.value('window.__cloudIntegrated.directWrites.length'),0,'authentication navigation did not create an appointment')
+      assert.equal(await browser.value('window.__cloudIntegrated.unexpected.length'),0,'no unexpected network request')
+      assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false,'PII-free booking return')
+
     })
   }finally{
     await vite.close()
