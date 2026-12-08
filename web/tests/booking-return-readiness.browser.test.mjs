@@ -44,7 +44,8 @@ async function diagnosticFailure(browser,started,error){
  let state={unavailable:true}
  try{state=await browser.value(sample)}catch{}
  let elapsedMs=null
- try{elapsedMs=Math.round((await browser.value('performance.now()'))-started)}catch{}
+ try{elapsedMs=Math.round((await browser.value('performance.now()'))-started)}
+ catch{if(!browser)elapsedMs=Math.round(performance.now()-started)}
  // Only categorized booleans and counters. Never include DOM content, UUIDs,
  // selected values, tokens, credentials, identities, or full URLs.
  const safe={route:state.pathname==='/book'?'book':state.pathname==='/auth/signin'?'signin':'other',
@@ -180,7 +181,9 @@ test('CLOUD-010 negative oracle: a guest booking form never qualifies as the pat
   }
  })
 
-test('CLOUD-012 private resource oracle: altered, stale, absent and mismatched intent fail with fixed categories',()=>{
+test('CLOUD-012 private resource oracle: altered, stale, absent and mismatched intent fail with fixed categories',async()=>{
+ const journeyStart=performance.now()
+ try{
  const original={serviceId:APPROVED_SYNTHETIC_SERVICE,resourceId:null,date:'2026-11-20',startsAtUtc:'2026-11-20T12:30:00Z'}
  const expected={...original,resourceId:independentlyApprovedResource(original)}
  const stored={serviceId:expected.serviceId,resourceId:expected.resourceId,startsAtUtc:expected.startsAtUtc}
@@ -204,6 +207,10 @@ test('CLOUD-012 private resource oracle: altered, stale, absent and mismatched i
  assert.throws(()=>requireLostIntent(stored,expected,original),
   error=>error.code==='LOST_INTENT_STILL_PRESENT')
  assert.ok(requireLostIntent(null,expected,{...original,serviceId:null})==='INTENT_MISSING')
+ }catch(error){
+  await diagnosticFailure(null,journeyStart,error)
+  throw error
+ }
 })
 test('CLOUD-011 Chromium negative: missing original intent cannot qualify as restored booking', 
  {timeout:60000},async()=>{
