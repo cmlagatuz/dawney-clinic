@@ -124,7 +124,6 @@ test('CLOUD-010 diagnostic: two bounded fresh Chromium sign-ins reach actual eli
       assert.equal(ready.unauthorizedWrites,0,'authentication/navigation never writes appointment')
       assert.equal(ready.unexpected,0,'no unapproved remote origin')
       assert.equal(await browser.value('location.href.includes("40000000")||location.href.includes("20000000")'),false)
-     }
      // Only state classifications and elapsed time. Never log credentials,
      // patient names, tokens, full URLs, DOM text, or clinical values.
      console.log('CLOUD-010 synthetic Chromium '+run+'/2 '+JSON.stringify({
