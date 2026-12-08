@@ -280,8 +280,12 @@ test('CLOUD-012 native TAP privacy: deliberately failing selected identifiers ne
    "})"
   ].join('\n')
   writeFileSync(file,payload,{mode:0o600})
+  // Do not inherit the enclosing node:test worker context: a recursive
+  // runner would silently skip the deliberately failing child test.
+  const childEnv={...process.env}
+  delete childEnv.NODE_TEST_CONTEXT
   const result=spawnSync(process.execPath,['--test','--test-reporter=tap',file],
-   {encoding:'utf8',timeout:10000,maxBuffer:1048576})
+   {encoding:'utf8',timeout:10000,maxBuffer:1048576,env:childEnv})
   const output=(result.stdout??'')+(result.stderr??'')
   assert.ok(result.status===1,'privacy negative must produce a genuine native TAP failure')
   assert.ok(/not ok/.test(output),'native TAP must record the failed assertion')
