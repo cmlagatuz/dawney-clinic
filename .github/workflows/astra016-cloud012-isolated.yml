@@ -1,0 +1,114 @@
+name: ASTRA-016 CLOUD012 five-case loopback-only Chromium qualification
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra016-cloud012-isolated.yml'
+      - 'scripts/ci/astra016-netns-diagnostic.sh'
+      - 'web/tests/booking-return-readiness.browser.test.mjs'
+      - 'web/tests/booking-return-oracle.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  cloud012-five-native-tests-private-chromium:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/016-cloud012-exact-isolated-20261208' &&
+      github.base_ref == 'ai/astra/015-corrected-cloud011-isolated-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact new head without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify frozen PR196 parent, approved CLOUD012 blobs and only four paths
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = 1be84d96feb0676fc3febdbb3ff5cc86feb85285
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git merge-base 1be84d96feb0676fc3febdbb3ff5cc86feb85285 HEAD)" = 1be84d96feb0676fc3febdbb3ff5cc86feb85285
+          test "$(git rev-parse '1be84d96feb0676fc3febdbb3ff5cc86feb85285^{tree}')" = 0c260b7c32f6e67761bde012c8a32034febeab43
+          git diff --name-only --no-renames 1be84d96feb0676fc3febdbb3ff5cc86feb85285 HEAD | sort > "$RUNNER_TEMP/changed"
+          printf '%s\n' .github/workflows/astra016-cloud012-isolated.yml scripts/ci/astra016-netns-diagnostic.sh web/tests/booking-return-oracle.mjs web/tests/booking-return-readiness.browser.test.mjs > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/changed"
+          test "$(git ls-tree HEAD -- web/tests/booking-return-readiness.browser.test.mjs)" = "100644 blob ea0a67c56476cf5705c68dcefa50d5c4a044d3a8"$'\t'"web/tests/booking-return-readiness.browser.test.mjs"
+          test "$(git ls-tree HEAD -- web/tests/booking-return-oracle.mjs)" = "100644 blob 9957bf8e760e6fa60592d43ee9fc8a66fa1e28cc"$'\t'"web/tests/booking-return-oracle.mjs"
+          for path in .github/workflows/astra016-cloud012-isolated.yml scripts/ci/astra016-netns-diagnostic.sh; do
+            test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = 100644
+          done
+          for path in \
+            .github/workflows/astra015-corrected-browser-netns.yml \
+            scripts/ci/astra015-netns-diagnostic.sh \
+            .github/workflows/astra014-chromium-network-isolation.yml \
+            scripts/ci/astra014-netns-diagnostic.sh \
+            .github/workflows/astra013-pr192-booking-return-diagnostic.yml \
+            web/tests/release-clinic.browser.test.mjs \
+            web/tests/connected/runtime-guard.mjs
+          do
+            test "$(git ls-tree HEAD -- "$path")" = "$(git ls-tree 1be84d96feb0676fc3febdbb3ff5cc86feb85285 -- "$path")"
+          done
+          for path in web/src web/tests/fixtures supabase/migrations scripts/browser; do
+            test "$(git ls-tree -r HEAD -- "$path")" = "$(git ls-tree -r 1be84d96feb0676fc3febdbb3ff5cc86feb85285 -- "$path")"
+          done
+          bash -n scripts/ci/astra016-netns-diagnostic.sh
+          node --check web/tests/booking-return-readiness.browser.test.mjs
+          node --check web/tests/booking-return-oracle.mjs
+          echo "ASTRA016_HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}') WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA016_CLOUD012_SOURCE=ea0a67c56476cf5705c68dcefa50d5c4a044d3a8 ORACLE=9957bf8e760e6fa60592d43ee9fc8a66fa1e28cc'
+          echo 'ASTRA016_PROVENANCE_PASS: historical guards, 23 migrations and clinical application unchanged'
+
+      - name: Install Node.js 22 before network namespace
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install exact pinned npm lockfile before namespace creation
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1);console.log('ASTRA016_NODE='+process.version)"
+
+      - name: Verify private no-route netns, nonroot Chrome, stale resource and five-case TAP privacy
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/astra016-netns-diagnostic.sh host 2>&1 | tee "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_NETNS_PRIVATE ' "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_UNPRIVILEGED_PROOF ' "$RUNNER_TEMP/astra016-verified.log"
+          grep -E '^ASTRA016_BLOCK_IPV4=ENETUNREACH ' "$RUNNER_TEMP/astra016-verified.log"
+          grep -E '^ASTRA016_BLOCK_IPV6=ENETUNREACH ' "$RUNNER_TEMP/astra016-verified.log"
+          grep -Fx 'ASTRA016_LOOPBACK_HTTP_PASS=200' "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_CHROME_VERSION=' "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_STALE_RESOURCE_NEGATIVE=ok3' "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_NATIVE_CHILD_TAP_PRIVACY=ok5' "$RUNNER_TEMP/astra016-verified.log"
+          grep -F 'ASTRA016_ISOLATED_FIVE_CASE_DIAGNOSTIC_PASS_ONLY:' "$RUNNER_TEMP/astra016-verified.log"
+
+      - name: Report exact run and bounded sanitized evidence, preserving any failure
+        if: always()
+        shell: bash
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA016_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$HEAD"
+          if test -s "$RUNNER_TEMP/astra016-verified.log"; then
+            grep -E 'ASTRA016_(BLOCKED|NETNS_PRIVATE|UNPRIVILEGED_PROOF|BLOCK_IPV[46]|LOOPBACK_HTTP_PASS|CHROME_VERSION|SAFE_(POSITIVE|LOST_INTENT|FAILURE)|STALE_RESOURCE_NEGATIVE|NATIVE_CHILD_TAP_PRIVACY|NATIVE_TAP|ISOLATED_FIVE_CASE_DIAGNOSTIC_PASS_ONLY|FAILED_CASE_INDEX)' "$RUNNER_TEMP/astra016-verified.log" || true
+          else
+            echo 'ASTRA016_STOP: namespace or prerequisite failed'
+          fi
+          echo 'Original 313/314 and 341/342 failures unchanged; seventh HOLD and clinical NO-GO.'
