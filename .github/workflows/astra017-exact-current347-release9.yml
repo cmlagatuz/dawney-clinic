@@ -1,0 +1,111 @@
+name: ASTRA-017 exact current frontend347 and release9 mandatory gate
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra017-exact-current347-release9.yml'
+permissions:
+  contents: read
+jobs:
+  current347-release9:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/017-current347-release9-20261208' &&
+      github.base_ref == 'ai/astra/016-cloud012-exact-isolated-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - name: Checkout exact PR head without saved credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable PR198 ancestry, full web and release source and lockfile
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          original=a2ee0481fe2a9f1631121684b56dfde3c0f5d280
+          path=.github/workflows/astra017-exact-current347-release9.yml
+          test "$EXPECTED_BASE" = "$original"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = "$original"
+          test "$(git rev-parse "$original^{tree}")" = bc0915f43f131e9eaa6d07a1cc84daa3f3cf505e
+          test "$(git diff --name-only --no-renames HEAD^ HEAD)" = "$path"
+          test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = 100644
+          test "$(git rev-parse HEAD:web)" = d851ed326ee1ffe39f8b39818f9e750751c442c3
+          test "$(git rev-parse HEAD:scripts/release)" = 21b28929f2f1a8890f41dad1e5a34381fb5c7c74
+          test "$(git rev-parse HEAD:web/package-lock.json)" = 418da74350f52725cb9130fdc77f9a360aabbb30
+          test "$(git rev-parse HEAD:web/package.json)" = a2db0916f27a0a056f44ac8a91cbf45a2343a099
+          test "$(git rev-parse HEAD:scripts/release/mandatory-test-gate.mjs)" = c7e78077718ffee325b5d7a9964c43c99538e73a
+          test "$(git rev-parse HEAD:scripts/release/mandatory-test-gate.test.mjs)" = b19c113d7a782f270e22aab941e20160a5d8ca01
+          test "$(git rev-parse HEAD:.github/workflows/phase3-release.yml)" = 00c4f18043239fb8a5ddd422f4fff61653a18a72
+          test "$(git rev-parse HEAD:web/tests/release-clinic.browser.test.mjs)" = c9ff7d6a8ecbede7c96699113f2578387f62770b
+          grep -Fq 'node scripts/release/mandatory-test-gate.mjs all 314 9' .github/workflows/phase3-release.yml
+          echo "ASTRA017_SOURCE_HEAD=$(git rev-parse HEAD)"
+          echo "ASTRA017_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+          echo 'ASTRA017_FROZEN_PARENT_TREE=bc0915f43f131e9eaa6d07a1cc84daa3f3cf505e'
+          echo 'ASTRA017_WEB_TREE=d851ed326ee1ffe39f8b39818f9e750751c442c3'
+          echo 'ASTRA017_LOCK_BLOB=418da74350f52725cb9130fdc77f9a360aabbb30'
+          echo 'ASTRA017_HISTORICAL_STATIC_GATE=314/9 UNCHANGED'
+          echo 'ASTRA017_PROVENANCE_PASS one workflow, no application, clinical, migration or original-guard change'
+      - name: Set up Node.js 22 and pinned npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install exact package-lock dependencies
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1); console.log('ASTRA017_NODE='+process.version)"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Execute original mandatory gate regression 13/13
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/release/mandatory-test-gate.mjs regression 13
+      - name: Synthetic count mismatch and fail skip todo rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {assertCompleteTap} from './scripts/release/mandatory-test-gate.mjs'
+          const tap='# tests 347\n# pass 347\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n'
+          assertCompleteTap(tap,347,'current-synthetic')
+          assert.throws(()=>assertCompleteTap(tap,314,'frozen-synthetic'),/expected 314/)
+          for(const altered of [
+            tap.replace('# pass 347','# pass 346'),
+            tap.replace('# fail 0','# fail 1'),
+            tap.replace('# skipped 0','# skipped 1'),
+            tap.replace('# cancelled 0','# cancelled 1'),
+            tap.replace('# todo 0','# todo 1'),
+            tap+tap
+          ])assert.throws(()=>assertCompleteTap(altered,347,'bad-synthetic'))
+          console.log('ASTRA017_SYNTHETIC_COUNT_NEGATIVE_PASS: frozen314 and false TAP summaries rejected')
+          NODE
+      - name: Run full real candidate mandatory frontend347 and release9 suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'ASTRA017_REAL_COMMAND=node scripts/release/mandatory-test-gate.mjs all 347 9'
+          node scripts/release/mandatory-test-gate.mjs all 347 9
+          echo 'ASTRA017_DIAGNOSTIC_347_9_PASS_ONLY: original static314/9 failure and historical booking-return failures retained'
+      - name: Preserve exact Actions identity and STOP ledger
+        if: always()
+        shell: bash
+        env:
+          EXACT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA017_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB EXACT_HEAD=$EXACT_SHA"
+          echo 'ASTRA017_LEGACY_STATIC_RUN_48003027056=FAIL expected314 actual347'
+          echo 'ASTRA017_OLDER_FROZEN=313/314 FAIL; OLD_CURRENT=341/342 FAIL'
+          echo 'ASTRA017_SEVENTH_HOLD_ACTIVE CLINICAL_NO_GO'
