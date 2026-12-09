@@ -334,14 +334,25 @@ test('CLOUD RELEASE: real public discovery, 360/768/1440 light/dark and PII-free
       await browser.value('document.querySelector("input[type=password]").focus();true')
       await browser.send('Input.insertText',{text:'fixture-only-password'})
       await browser.value('document.querySelector("form button[type=submit],form button").click();true')
-      await browser.until('location.pathname==="/book"',9000)
-      assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
-      // Do not accept generic form presence as signed-in readiness.
+      const returnStartedAt=performance.now()
+      // Both bounded gates share one failure boundary: denied/missing Auth
+      // return must be observable just like a missing verified patient step.
       try{
+        await browser.until('location.pathname==="/book"',9000)
+        assert.equal(await browser.value('window.__cloudIntegrated.authSubmits'),1,'one Auth submission')
+        // Do not accept generic form presence as signed-in readiness.
         await browser.until('(()=>{const f=document.querySelector("form.book-form"),p=f?.querySelector(".patient-select select");return [...document.querySelectorAll("form.book-form .book-step h2")].some(x=>x.textContent.includes("Your patient and request"))&&p?.value==="40000000-0000-4000-8000-000000000009"&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled})()',9000)
       }catch(error){
-        const state=await browser.value('(()=>{const f=document.querySelector("form.book-form"),p=f?.querySelector(".patient-select select");return {route:location.pathname==="/book"?"book":"other",form:!!f,patientStep:[...document.querySelectorAll("form.book-form .book-step h2")].some(x=>x.textContent.includes("Your patient and request")),eligible:!!(p?.value&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled),authSubmits:window.__cloudIntegrated?.authSubmits??null,eligibilityReads:window.__cloudIntegrated?.ownerEligibilityReads?.length??null,writes:window.__cloudIntegrated?.directWrites?.length??null,unexpected:window.__cloudIntegrated?.unexpected?.length??null}})()')
-        console.error('CLOUD-013 bounded patient readiness FAIL '+JSON.stringify(state))
+        // No raw URL, DOM, account/pet IDs, slot/resource or credential data.
+        // This snapshot is best-effort and cannot replace the original FAIL.
+        let state={route:'unavailable',form:false,guestStep:false,patientStep:false,
+          eligible:false,ownerChecking:false,patientChecking:false,authSubmits:null,
+          eligibilityReads:null,unexpected:null,writes:null}
+        try{
+          state=await browser.value('(()=>{const f=document.querySelector("form.book-form"),p=f?.querySelector(".patient-select select"),text=[...document.querySelectorAll("form.book-form .book-step h2")].map(x=>x.textContent??"");return {route:location.pathname==="/book"?"book":location.pathname==="/auth/signin"?"signin":"other",form:!!f,guestStep:text.some(x=>x.includes("Sign in to send your request")),patientStep:text.some(x=>x.includes("Your patient and request")),eligible:!!(p?.value&&p.selectedOptions.length===1&&!p.selectedOptions[0].disabled),ownerChecking:[...document.querySelectorAll("form.book-form [role=status]")].some(x=>x.textContent.includes("Checking your owner profile")),patientChecking:[...document.querySelectorAll("form.book-form [role=status]")].some(x=>x.textContent.includes("Checking which patients")||x.textContent.includes("Checking which animals")),authSubmits:window.__cloudIntegrated?.authSubmits??null,eligibilityReads:window.__cloudIntegrated?.ownerEligibilityReads?.length??null,unexpected:window.__cloudIntegrated?.unexpected?.length??null,writes:window.__cloudIntegrated?.directWrites?.length??null}})()')
+        }catch{ /* retain categorized fallback if CDP observation itself fails */ }
+        const elapsedMs=Math.min(18000,Math.max(0,Math.round(performance.now()-returnStartedAt)))
+        console.error('CLOUD-014 bounded auth-return/patient-readiness FAIL '+JSON.stringify({...state,elapsedMs}))
         throw error
       }
       assert.equal(await browser.value('document.body.textContent.includes("Your patient and request")'),true,'verified owner returns to intended booking with its patient step')
