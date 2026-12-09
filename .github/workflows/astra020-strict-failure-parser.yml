@@ -1,0 +1,114 @@
+name: ASTRA-020 exact CLOUD014 sanitized failure parser and isolated 347/9
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra020-strict-failure-parser.yml'
+      - 'scripts/ci/astra018-isolated-combined.sh'
+      - 'scripts/ci/astra020-sanitized-failure.py'
+
+permissions:
+  contents: read
+
+jobs:
+  strict-parser-and-isolated-browser-mandatory:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/020-cloud014-strict-failure-parser-20261209' &&
+      github.base_ref == 'ai/astra/019-cloud014-offline-eval-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact immutable head, without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce frozen PR204 and exactly three authorized CI paths
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXACT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          frozen=27ba10e15a3322c830b90b6a732647d3b4a45533
+          test "$EXACT_BASE" = "$frozen"
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(git rev-parse HEAD^)" = "$frozen"
+          test "$(git rev-parse "$frozen^{tree}")" = 3651c2b7411cb904eaa1c4218afe41f81604f973
+          git diff --name-only --no-renames HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/changed"
+          printf '%s\n' \
+            '.github/workflows/astra020-strict-failure-parser.yml' \
+            'scripts/ci/astra018-isolated-combined.sh' \
+            'scripts/ci/astra020-sanitized-failure.py' > "$RUNNER_TEMP/approved"
+          diff -u "$RUNNER_TEMP/approved" "$RUNNER_TEMP/changed"
+          for p in .github/workflows/astra020-strict-failure-parser.yml scripts/ci/astra018-isolated-combined.sh scripts/ci/astra020-sanitized-failure.py; do
+            test "$(git ls-tree HEAD -- "$p" | awk '{print $1}')" = 100644
+          done
+          test "$(git rev-parse HEAD:web)" = 6fdd75ad316e3d46afee8561c7c1a5e32c6104a6
+          test "$(git rev-parse HEAD:web/tests/release-clinic.browser.test.mjs)" = 13e1704065e4c6c79a2fa0be8ed4e1ff37d777f6
+          test "$(git rev-parse HEAD:web/package-lock.json)" = 418da74350f52725cb9130fdc77f9a360aabbb30
+          test "$(git rev-parse HEAD:scripts/release)" = 21b28929f2f1a8890f41dad1e5a34381fb5c7c74
+          test "$(git rev-parse HEAD:.github/workflows/astra019-cloud014-chromium-current347.yml)" = 8bd59294c61f7df6f2fde4c5526b48d0ff9d5a53
+          test "$(git rev-parse HEAD:.github/workflows/phase3-release.yml)" = 00c4f18043239fb8a5ddd422f4fff61653a18a72
+          test "$(git rev-parse HEAD:supabase/migrations)" = 99bfd2a675751f99de9b1137bda1034b5ca060b0
+          grep -Fq 'node scripts/release/mandatory-test-gate.mjs all 314 9' .github/workflows/phase3-release.yml
+          ! grep -Fq 'CLOUD-013 bounded patient readiness FAIL' scripts/ci/astra018-isolated-combined.sh
+          grep -Fq 'scripts/ci/astra020-sanitized-failure.py' scripts/ci/astra018-isolated-combined.sh
+          grep -Fq "stop 'original browser NEEDS FIX'" scripts/ci/astra018-isolated-combined.sh
+          bash -n scripts/ci/astra018-isolated-combined.sh
+          python3 -m py_compile scripts/ci/astra020-sanitized-failure.py
+          node --check web/tests/release-clinic.browser.test.mjs
+          echo "ASTRA020_EXACT_HEAD=$(git rev-parse HEAD) TREE=$(git rev-parse 'HEAD^{tree}') WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA020_ORIGINAL_CLOUD014_BLOB=13e1704065e4c6c79a2fa0be8ed4e1ff37d777f6'
+          echo 'ASTRA020_PROTECTED_GUARDS_LOCKFILE_SQL_UNCHANGED=true'
+      - name: Execute 24 strict offline parser regressions with no raw TAP disclosure
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/astra020-sanitized-failure.py --selftest
+          echo 'ASTRA020_PARSER_REGRESSION_24_OF_24=PASS'
+      - name: Setup Node.js 22 and npm locked dependencies before namespace
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Exact pinned npm install
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1); console.log('ASTRA020_NODE='+process.version)"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run genuine nonroot private Chromium original3 then mandatory frontend347 release9
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/astra018-isolated-combined.sh host 2>&1 | tee "$RUNNER_TEMP/astra020-proof.log"
+          grep -F 'ASTRA018_NETNS_PRIVATE ' "$RUNNER_TEMP/astra020-proof.log"
+          grep -F 'ASTRA018_UNPRIVILEGED_PROOF ' "$RUNNER_TEMP/astra020-proof.log"
+          grep -E '^ASTRA018_BLOCK_IPV4=ENETUNREACH ' "$RUNNER_TEMP/astra020-proof.log"
+          grep -E '^ASTRA018_BLOCK_IPV6=ENETUNREACH ' "$RUNNER_TEMP/astra020-proof.log"
+          grep -Fx 'ASTRA018_LOOPBACK_HTTP_PASS=200' "$RUNNER_TEMP/astra020-proof.log"
+          grep -F 'ASTRA018_CHROME_VERSION=' "$RUNNER_TEMP/astra020-proof.log"
+          grep -F 'ASTRA018_COMBINED_CANDIDATE_PASS_DIAGNOSTIC_ONLY:' "$RUNNER_TEMP/astra020-proof.log"
+          echo 'ASTRA020_CANDIDATE_OFFLINE_PASS_ONLY: historical static314 and clinic NO-GO remain'
+      - name: Collect safe exact-run details even when failed
+        if: always()
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "ASTRA020_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB HEAD=$EXACT_HEAD"
+          if test -s "$RUNNER_TEMP/astra020-proof.log"; then
+            grep -E '^ASTRA018_(BLOCKED|NETNS_PRIVATE|UNPRIVILEGED_PROOF|BLOCK_IPV[46]|LOOPBACK_HTTP_PASS|CHROME_VERSION|CHROMIUM_EXIT|FAILED_BROWSER_CASE|SANITIZED_READINESS|BROWSER_TAP|APPROVED_TEST_ASSERTIONS_PASS|MANDATORY_EXIT|MANDATORY_FAILED|MANDATORY_PASS|COMBINED_CANDIDATE_PASS_DIAGNOSTIC_ONLY)' "$RUNNER_TEMP/astra020-proof.log" || true
+          else
+            echo 'ASTRA020_BLOCKED: prerequisite/isolated runner did not produce evidence'
+          fi
+          echo 'ASTRA020_HISTORICAL_313/314_AND_341/342_FAIL_PRESERVED'
+          echo 'ASTRA020_ORIGINAL_STATIC_EXPECTED314_ON_CURRENT347_FAIL_PRESERVED'
+          echo 'ASTRA020_SEVENTH_HOLD_CLINIC_NO_GO'

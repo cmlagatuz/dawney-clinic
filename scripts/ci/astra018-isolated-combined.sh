@@ -117,20 +117,10 @@ PY
     echo 'ASTRA018_CHROMIUM_EXIT=0'
   else
     echo 'ASTRA018_BLOCKED: original Chromium 3-case FAIL; raw output suppressed, no retries' >&2
-    python3 - "$tap" <<'PY'
-import re,sys,json
-try:
-    for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
-        match=re.match(r'not ok ([1-9]+) - ',line)
-        if match: print('ASTRA018_FAILED_BROWSER_CASE='+match.group(1))
-        if 'CLOUD-013 bounded patient readiness FAIL ' in line:
-            try:
-                data=json.loads(line.split('CLOUD-013 bounded patient readiness FAIL ',1)[1])
-                keys=('route','form','patientStep','eligible','authSubmits','eligibilityReads','writes','unexpected')
-                print('ASTRA018_SANITIZED_READINESS='+json.dumps({k:data.get(k) for k in keys},separators=(',',':')))
-            except (ValueError,TypeError): print('ASTRA018_SANITIZED_READINESS=unavailable')
-except OSError: print('ASTRA018_BROWSER_TAP=unavailable')
-PY
+    # Parse only validated, bounded CLOUD-014 observation fields. Do not echo
+    # native TAP or patient/credential/error text on the failure path.
+    python3 "$ASTRA018_WORKSPACE/scripts/ci/astra020-sanitized-failure.py" "$tap" || \
+      echo 'ASTRA018_SANITIZED_READINESS=unavailable'
     stop 'original browser NEEDS FIX'
   fi
   for label in \
