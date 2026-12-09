@@ -1,0 +1,182 @@
+name: ASTRA-021 immutable offline static artifact qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/astra021-offline-static-artifact.yml'
+permissions:
+  contents: read
+jobs:
+  static-artifact-current347-release9:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ai/astra/021-static-artifact-qualification-20261209' &&
+      github.base_ref == 'ai/astra/020-cloud014-strict-failure-parser-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact immutable PR head without credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin exact PR205 ancestor and one new workflow / preserved source
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXACT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          frozen=aef529793a3dd7bcdd4bce577659263cb4cac93a
+          path=.github/workflows/astra021-offline-static-artifact.yml
+          test "$EXACT_BASE" = "$frozen"
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(git rev-parse HEAD^)" = "$frozen"
+          test "$(git rev-parse "$frozen^{tree}")" = e8ba4b1599b9bc492d22f7694f7178e9ea12d825
+          test "$(git diff --name-only --no-renames HEAD^ HEAD)" = "$path"
+          test "$(git ls-tree HEAD -- "$path" | awk '{print $1}')" = 100644
+          test "$(git rev-parse HEAD:web)" = 6fdd75ad316e3d46afee8561c7c1a5e32c6104a6
+          test "$(git rev-parse HEAD:web/package-lock.json)" = 418da74350f52725cb9130fdc77f9a360aabbb30
+          test "$(git rev-parse HEAD:web/package.json)" = a2db0916f27a0a056f44ac8a91cbf45a2343a099
+          test "$(git rev-parse HEAD:scripts/release)" = 21b28929f2f1a8890f41dad1e5a34381fb5c7c74
+          test "$(git rev-parse HEAD:scripts/release/mandatory-test-gate.mjs)" = c7e78077718ffee325b5d7a9964c43c99538e73a
+          test "$(git rev-parse HEAD:scripts/release/verify-static.mjs)" = 8094d4dd73c42d8f9ee438fec283620694c24722
+          test "$(git rev-parse HEAD:supabase/migrations)" = 99bfd2a675751f99de9b1137bda1034b5ca060b0
+          test "$(git rev-parse HEAD:.github/workflows/phase3-release.yml)" = 00c4f18043239fb8a5ddd422f4fff61653a18a72
+          test "$(git rev-parse HEAD:.github/workflows/astra020-strict-failure-parser.yml)" = 226dec862e92a2116a97a0d321f6fa4ed894cc6e
+          test "$(git rev-parse HEAD:web/tests/release-clinic.browser.test.mjs)" = 13e1704065e4c6c79a2fa0be8ed4e1ff37d777f6
+          grep -Fq 'node scripts/release/mandatory-test-gate.mjs all 314 9' .github/workflows/phase3-release.yml
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l)" -eq 23
+          echo "ASTRA021_HEAD=$(git rev-parse HEAD)"
+          echo "ASTRA021_TREE=$(git rev-parse 'HEAD^{tree}')"
+          echo "ASTRA021_WEB_TREE=$(git rev-parse HEAD:web)"
+          echo 'ASTRA021_PROVENANCE_PASS: exactly one added workflow; all protected source unchanged'
+      - name: Setup Node.js 22 with pinned package lockfile
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install exact locked npm graph without lifecycle scripts
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1);console.log('ASTRA021_NODE='+process.version)"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Original mandatory gate regressions 13 of 13
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/release/mandatory-test-gate.mjs regression 13
+          echo 'ASTRA021_GATE_REGRESSION_13_OF_13=PASS'
+      - name: Candidate-specific mandatory frontend347 and release9 no skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/release/mandatory-test-gate.mjs all 347 9
+          echo 'ASTRA021_CURRENT_FRONTEND347_RELEASE9=PASS_ONLY'
+      - name: Build static Vite with inert public configuration, no provider credentials
+        shell: bash
+        working-directory: web
+        env:
+          VITE_SUPABASE_URL: https://astra021-inert-fixture.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_astra021_inert_offline_build_only
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          test "$VITE_SUPABASE_URL" = 'https://astra021-inert-fixture.supabase.co'
+          test "$VITE_SUPABASE_PUBLISHABLE_KEY" = 'sb_publishable_astra021_inert_offline_build_only'
+          npm run build
+          echo 'ASTRA021_BUILD_INERT_PUBLIC_CONFIG_ONLY=PASS'
+      - name: Run original static output verifier (unmodified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/release/verify-static.mjs web/dist
+          echo 'ASTRA021_ORIGINAL_STATIC_VERIFIER=PASS'
+      - name: Audit static contents, create manifest and canonical SHA256 archive
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          import json, os, re
+          root=Path('web/dist')
+          all_paths=list(root.rglob('*'))
+          files=sorted(p for p in all_paths if p.is_file())
+          if not files or len(files)>500 or any(p.is_symlink() for p in all_paths):
+              raise SystemExit('ASTRA021_BLOCKED: invalid static file tree')
+          names=[p.relative_to(root).as_posix() for p in files]
+          if len(set(names))!=len(names) or not {'index.html','_headers'}.issubset(names):
+              raise SystemExit('ASTRA021_BLOCKED: required static files missing')
+          blobs=[p.read_bytes() for p in files]
+          if sum(len(b) for b in blobs)>80_000_000:
+              raise SystemExit('ASTRA021_BLOCKED: unexpectedly large static output')
+          inert_url=b'https://astra021-inert-fixture.supabase.co'
+          inert_key=b'sb_publishable_astra021_inert_offline_build_only'
+          if not any(inert_url in b for b in blobs) or not any(inert_key in b for b in blobs):
+              raise SystemExit('ASTRA021_BLOCKED: inert bundle config missing')
+          for blob in blobs:
+              for found in re.findall(rb'https://[a-z0-9-]+\.supabase\.co', blob):
+                  if found!=inert_url:
+                      raise SystemExit('ASTRA021_BLOCKED: unapproved Supabase project address in output')
+          manifest={
+            'schema':'astra021-offline-static-v1',
+            'source_sha':os.environ['EXACT_HEAD'],
+            'frozen_parent_tree':'e8ba4b1599b9bc492d22f7694f7178e9ea12d825',
+            'web_tree':'6fdd75ad316e3d46afee8561c7c1a5e32c6104a6',
+            'lockfile_git_blob':'418da74350f52725cb9130fdc77f9a360aabbb30',
+            'public_configuration':'inert',
+            'frontend_pass':347,'release_pass':9,
+            'files':[{'path':n,'bytes':len(b),'sha256':sha256(b).hexdigest()} for n,b in zip(names,blobs)]
+          }
+          output=Path(os.environ['RUNNER_TEMP'])/'astra021-static-manifest.json'
+          output.write_text(json.dumps(manifest,indent=2,sort_keys=True)+'\n')
+          print('ASTRA021_STATIC_FILE_COUNT='+str(len(files)))
+          print('ASTRA021_STATIC_BYTES='+str(sum(map(len,blobs))))
+          print('ASTRA021_MANIFEST_SHA256='+sha256(output.read_bytes()).hexdigest())
+          print('ASTRA021_STATIC_SECRET_FREE_AND_INERT_CONFIG=PASS')
+          PY
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            -C web/dist -cf "$RUNNER_TEMP/astra021-static.tar" .
+          gzip -n -9 "$RUNNER_TEMP/astra021-static.tar"
+          (cd "$RUNNER_TEMP"; sha256sum astra021-static.tar.gz > astra021-static.tar.gz.sha256; sha256sum -c astra021-static.tar.gz.sha256)
+          tar -tzf "$RUNNER_TEMP/astra021-static.tar.gz" > "$RUNNER_TEMP/astra021-archive-file-list"
+          if grep -Eq '(^|/)\.env(\.|/|$)|\.map$|(^|/)node_modules/' "$RUNNER_TEMP/astra021-archive-file-list"; then
+            echo 'ASTRA021_BLOCKED: private source or source map in archive'
+            exit 1
+          fi
+          echo "ASTRA021_ARCHIVE_SHA256=$(sha256sum "$RUNNER_TEMP/astra021-static.tar.gz" | cut -d' ' -f1)"
+          echo 'ASTRA021_ARCHIVE_IDENTITY_VERIFIED=true'
+      - name: Upload short-lived artifact (one day, no publish)
+        id: package
+        uses: actions/upload-artifact@v4
+        with:
+          name: astra021-static-offline-frozen205
+          path: |
+            ${{ runner.temp }}/astra021-static.tar.gz
+            ${{ runner.temp }}/astra021-static.tar.gz.sha256
+            ${{ runner.temp }}/astra021-static-manifest.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Log exact GitHub artifact identity and no-release STOP boundaries
+        shell: bash
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_ID: ${{ steps.package.outputs.artifact-id }}
+          ARTIFACT_URL: ${{ steps.package.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID"
+          test -n "$ARTIFACT_URL"
+          echo "ASTRA021_RUN=$GITHUB_RUN_ID ATTEMPT=$GITHUB_RUN_ATTEMPT JOB=$GITHUB_JOB SHA=$EXACT_HEAD"
+          echo "ASTRA021_ARTIFACT_ID=$ARTIFACT_ID"
+          echo "ASTRA021_ARTIFACT_URL=$ARTIFACT_URL"
+          echo "ASTRA021_ARCHIVE_SHA256=$(sha256sum "$RUNNER_TEMP/astra021-static.tar.gz" | cut -d' ' -f1)"
+          echo 'ASTRA021_OFFLINE_ONLY: original static314/9 FAIL preserved, no tag/release/deploy/clinic GO'
