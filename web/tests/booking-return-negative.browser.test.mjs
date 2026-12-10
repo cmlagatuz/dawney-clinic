@@ -178,7 +178,7 @@ function verifyChild(kind){
  // Native TAP and our sanitized diagnostic must not expose raw fixture
  // credentials, UUIDs, selected values, full URLs or private DOM contents.
  assert.doesNotMatch(output,
-  /https?:\/\/|synthetic-release-owner@example\.test|fixture-only-password|40000000-0000-4000-8000-|20000000-0000-4000-8000-|2026-11-2\dT\d\d:|Synthetic Patient|Fixture Owner/,
+  /https?:\/\/|synthetic-release-owner@example\.test|fixture-only-password|40000000-0000-4000-8000-|20000000-0000-4000-8000-|\b20\d{2}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z)?\b|Synthetic Patient|Fixture Owner|Fixture room|Your patient and request/,
   'private selected values and identities must stay out of native TAP')
  console.log('CLOUD015_NATIVE_NEGATIVE_PASS='+kind+
   ' route='+data.route+' authSubmits=1 writes=0 unexpected=0 childExit=1')
